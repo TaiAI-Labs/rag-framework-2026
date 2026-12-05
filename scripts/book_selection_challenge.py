@@ -25,9 +25,29 @@ TOPICS = (
 ORDERS = ((1, 2, 3, 4, 5, 6), (6, 3, 2, 5, 4, 1))
 CAP = 3
 
+# New authored topics, declared before executing the lexical candidate.
+FRESH_TOPICS = (
+    ("bridge", "An toàn cầu gỗ", (
+        "Các thanh gỗ mục phải được thay trước khi mở cầu.",
+        "Người thợ dùng một chiếc túi màu đỏ.",
+        "Cầu cần được kiểm tra sau mỗi trận lũ.",
+        "Buổi họp có trà và bánh.",
+        "Giới hạn tải trọng phải được ghi ở đầu cầu.",
+        "Chiếc ghế đặt cạnh cửa sổ.",
+    ), (1, 3, 5)),
+    ("seed", "Bảo quản hạt giống", (
+        "Bìa sổ có màu tím.",
+        "Hạt giống cần được làm khô trước khi đóng gói.",
+        "Nhân viên đi bộ đến kho.",
+        "Nhiệt độ kho phải ổn định để giữ sức nảy mầm.",
+        "Một bức tranh treo trên tường.",
+        "Hạt giống bị ẩm phải được cách riêng.",
+    ), (2, 4, 6)),
+)
 
-def fixtures():
-    for key, title, sentences, important in TOPICS:
+
+def fixtures(topics=TOPICS):
+    for key, title, sentences, important in topics:
         for n, order in enumerate(ORDERS, 1):
             chapter = BookChapter(f"{key}-{n}", title, " ".join(sentences[i-1] for i in order))
             yield chapter, tuple(i for i, old in enumerate(order, 1) if old in important)
@@ -56,22 +76,22 @@ def score(ids, important):
             "recall": len(set(ids) & set(important))/len(important)}
 
 
-def aggregate(rows):
-    expected = {c.key for c, _ in fixtures()}
+def aggregate(rows, *, topics=TOPICS, candidate_key="model"):
+    expected = {c.key for c, _ in fixtures(topics)}
     complete = len(rows) == len(expected) and {r["id"] for r in rows} == expected
     valid = complete and all(r.get("valid") is True for r in rows)
     totals = {name: sum(r.get(name, {}).get("hits", 0) for r in rows)
-              for name in ("model", "first_k", "lexical")}
-    passed = (valid and all(r["model"]["hits"] >= 2 for r in rows)
-              and totals["model"] >= max(totals["first_k"], totals["lexical"]))
+              for name in (candidate_key, "first_k", "lexical")}
+    passed = (valid and all(r[candidate_key]["hits"] >= 2 for r in rows)
+              and totals[candidate_key] >= max(totals["first_k"], totals["lexical"]))
     return {"scope": "authored_compression_challenge", "complete": complete,
             "passed": bool(passed), "total_hits": totals, "possible_hits": 3 * len(expected),
             "semantic_verified": False, "cases": rows}
 
 
-def run_challenge(model, generator_id):
+def run_challenge(model, generator_id, *, topics=TOPICS, candidate_key="model"):
     rows = []
-    for chapter, important in fixtures():
+    for chapter, important in fixtures(topics):
         spans = _spans(chapter, digest(chapter.text))
         if len(spans) != 6:
             raise RuntimeError("Challenge source boundary mismatch")
@@ -90,9 +110,9 @@ def run_challenge(model, generator_id):
                 raise ValueError("Incomplete selection")
             if model.last_quarantined_ids:
                 raise ValueError("Unexpected quarantine in clean challenge")
-            row["model"] = score(selection_ids(chapter, result["windows"][0]["claims"]), important)
+            row[candidate_key] = score(selection_ids(chapter, result["windows"][0]["claims"]), important)
             row["valid"] = True
         except (ValueError, TimeoutError) as exc:
             row["error_type"] = type(exc).__name__
         rows.append(row)
-    return aggregate(rows)
+    return aggregate(rows, topics=topics, candidate_key=candidate_key)

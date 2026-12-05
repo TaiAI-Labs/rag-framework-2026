@@ -186,6 +186,17 @@ def run(report):
             model.budget = GenerationBudget(total=8192, context=4096, calls=4)
             report["compression_challenge"] = run_challenge(model, MODEL + "@" + REVISION + ":quarantine_select")
             report["compression_challenge"].update(model.budget.report())
+            # G is a separate diagnostic, never credited to F or used as fallback.
+            from scripts.book_selection_challenge import FRESH_TOPICS
+            from src.books.lexical_selection import LexicalSelection
+            selector = LexicalSelection(model.count_units)
+            report["lexical_global_comparison"] = {
+                "model_inference": False,
+                "known": run_challenge(selector, "lexical-global-v1", candidate_key="lexical_global"),
+                "fresh_authored": run_challenge(selector, "lexical-global-v1",
+                                                topics=FRESH_TOPICS, candidate_key="lexical_global"),
+                "production_approved": False,
+            }
             report["peak_rss_bytes"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss*1024
     finalize_acceptance(report, len(cases))
 
