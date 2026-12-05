@@ -133,5 +133,71 @@ class ArchiveTests(unittest.TestCase):
             self.assertEqual(s.discover(API(), Path('.'), s.TAI, self.sha, self.spec)['status'], 'miss_or_unavailable')
 
 
+class QdrantReportTests(unittest.TestCase):
+    def retrieval(self):
+        return {"scope": "synthetic_server_qdrant_warm_query_load", "passed": True,
+                "failures": [], "documents": 10000, "original_comparison_passed": True,
+                "transport": {"mode": "default"}}
+
+    def sustained(self):
+        return {"scope": "synthetic_mixed_transaction_profile", "passed": True,
+                "failures": [], "transport": {"mode": "no_keepalive"},
+                "rows": [dict(mode=mode, passed=True, chunks=100000, reads=400,
+                              upserts=15, deletes=5, workers=8, cycles=5)
+                         for mode in ("legacy", "guarded")]}
+
+    def test_valid_qdrant_profiles(self):
+        s.validate_historical_report(self.retrieval(), "qdrant-transport-ab", "retrieval-default")
+        s.validate_historical_report(self.sustained(), "qdrant-transport-ab", "sustained-no_keepalive")
+
+    def test_retrieval_rejects_failed_or_mismatched_report(self):
+        for changes in ({"passed": False}, {"passed": 1}, {"failures": ["read_error"]},
+                        {"transport": {"mode": "no_keepalive"}}, {"documents": 50000},
+                        {"original_comparison_passed": False}, {"scope": "unknown"}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                s.validate_historical_report(dict(self.retrieval(), **changes),
+                                             "qdrant-transport-ab", "retrieval-default")
+
+    def test_sustained_rejects_partial_comparison(self):
+        for field, value in (("passed", False), ("reads", 399), ("upserts", 14),
+                             ("deletes", 4), ("mode", "legacy"), ("workers", 4)):
+            report = self.sustained()
+            report["rows"][1][field] = value
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                s.validate_historical_report(report, "qdrant-transport-ab", "sustained-no_keepalive")
+        report = self.sustained()
+        report["rows"].pop()
+        with self.assertRaises(ValueError):
+            s.validate_historical_report(report, "qdrant-transport-ab", "sustained-no_keepalive")
+
+    def test_ambiguous_json_rejected(self):
+        for raw in (b'{"passed":false,"passed":true}', b'{"value":NaN}', b'{"value":Infinity}'):
+            with self.subTest(raw=raw), self.assertRaises(ValueError):
+                s._strict_json(raw)
+
+    def test_archive_rejects_hash_valid_failed_report(self):
+        fixture = ArchiveTests()
+        fixture.setUp()
+        fixture.spec = s.specs(s.RAG)[0]
+        fixture.ident.update(benchmark=fixture.spec[1], context={"variant": fixture.spec[2]})
+        fixture.key = s.digest(s.canonical(fixture.ident))
+        fixture.manifest.update(identity=fixture.ident, key=fixture.key)
+        for passed in (True, False):
+            payload = json.dumps(dict(self.retrieval(), passed=passed)).encode()
+            fixture.manifest["reports"] = {"transport-result.json": s.digest(payload)}
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, "w") as z:
+                z.writestr(fixture.key + "/manifest.json", json.dumps(fixture.manifest))
+                z.writestr(fixture.key + "/transport-result.json", payload)
+            data = buf.getvalue()
+            artifact = {"id": 7, "name": fixture.spec[0], "expired": False,
+                        "digest": "sha256:" + s.digest(data)}
+            if passed:
+                self.assertEqual(fixture.verify(data, artifact)["status"], "historical_hit")
+            else:
+                with self.assertRaises(ValueError):
+                    fixture.verify(data, artifact)
+
+
 if __name__ == '__main__':
     unittest.main()

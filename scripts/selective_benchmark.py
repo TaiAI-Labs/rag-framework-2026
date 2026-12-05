@@ -173,6 +173,58 @@ def trusted_run(run, repo, run_id, workflow):
             and bool(SHA.fullmatch(run.get("head_sha", ""))))
 
 
+
+def _strict_json(data):
+    def unique(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("duplicate JSON key")
+            result[key] = value
+        return result
+
+    def invalid(_value):
+        raise ValueError("nonfinite JSON constant")
+
+    return json.loads(data, object_pairs_hook=unique, parse_constant=invalid)
+
+
+def validate_historical_report(parsed, benchmark, variant):
+    """Check the claimed outcome and diagnostic identity, not a fresh acceptance."""
+    if not isinstance(parsed, dict):
+        raise ValueError("invalid report")
+    if benchmark.startswith("r03"):
+        if parsed.get("status") != "complete":
+            raise ValueError("incomplete report")
+        return
+    if benchmark != "qdrant-transport-ab":
+        raise ValueError("unsupported report")
+    profiles = {"retrieval-default": ("synthetic_server_qdrant_warm_query_load", "default"),
+                "retrieval-no_keepalive": ("synthetic_server_qdrant_warm_query_load", "no_keepalive"),
+                "sustained-default": ("synthetic_mixed_transaction_profile", "default"),
+                "sustained-no_keepalive": ("synthetic_mixed_transaction_profile", "no_keepalive")}
+    if variant not in profiles:
+        raise ValueError("unsupported report variant")
+    scope, transport = profiles[variant]
+    metadata = parsed.get("transport")
+    if (parsed.get("passed") is not True or parsed.get("failures") != []
+            or parsed.get("scope") != scope or not isinstance(metadata, dict)
+            or metadata.get("mode") != transport):
+        raise ValueError("unsuccessful or mismatched Qdrant report")
+    if variant.startswith("retrieval-"):
+        if parsed.get("documents") != 10000 or parsed.get("original_comparison_passed") is not True:
+            raise ValueError("incomplete retrieval comparison")
+    else:
+        rows = parsed.get("rows")
+        if (not isinstance(rows, list) or len(rows) != 2
+                or any(not isinstance(row, dict) or row.get("passed") is not True
+                       or row.get("chunks") != 100000 or row.get("reads") != 400
+                       or row.get("upserts") != 15 or row.get("deletes") != 5
+                       or row.get("workers") != 8 or row.get("cycles") != 5 for row in rows)
+                or [row.get("mode") for row in rows] != ["legacy", "guarded"]):
+            raise ValueError("incomplete sustained comparison")
+
+
 def verify_archive(data, artifact, run, spec, current_fp, source_fp, now):
     name, benchmark, variant, _, report = spec
     if (len(data) > LIMIT or artifact.get("digest") != "sha256:" + digest(data)
@@ -196,7 +248,7 @@ def verify_archive(data, artifact, run, spec, current_fp, source_fp, now):
     manifests = [p for p in entries if p.endswith("/manifest.json")]
     if len(manifests) != 1:
         raise ValueError("manifest count")
-    m = json.loads(entries[manifests[0]])
+    m = _strict_json(entries[manifests[0]])
     ident = m["identity"]
     key = digest(canonical(ident))
     if (not HEX.fullmatch(key) or manifests[0] != key + "/manifest.json"
@@ -212,9 +264,8 @@ def verify_archive(data, artifact, run, spec, current_fp, source_fp, now):
     if (set(entries) != {manifests[0], path} or set(m["reports"]) != {report}
             or m["reports"][report] != digest(entries[path])):
         raise ValueError("report digest mismatch")
-    parsed = json.loads(entries[path])
-    if not isinstance(parsed, dict) or (benchmark.startswith("r03") and parsed.get("status") != "complete"):
-        raise ValueError("invalid report")
+    parsed = _strict_json(entries[path])
+    validate_historical_report(parsed, benchmark, variant)
     return {"status": "historical_hit", "artifact_id": artifact["id"], "source_run_id": run["id"],
             "source_commit": run["head_sha"], "key": key, "acceptance_granted": False,
             "current_environment_verified": False}
