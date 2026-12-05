@@ -15,6 +15,9 @@ on:
       - "src/core/local_model_assets.py"
       - "tests/test_hierarchical_book_summary.py"
       - "scripts/benchmark_book_semantic.py"
+      - "scripts/book_semantic_compression.py"
+      - "scripts/book_selection_challenge.py"
+      - "tests/test_book_semantic_selection.py"
       - "evals/book_semantic_v2/**"
       - "evals/evidence_calibration/dev.jsonl"
       - ".github/workflows/book-semantic.yml"
@@ -46,7 +49,7 @@ jobs:
           python-version: "3.12"
       - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
       - run: pip install -e ".[dev,local-models,qdrant]"
-      - run: python -m pytest -v tests/test_hierarchical_book_summary.py tests/test_book_intelligence.py tests/test_book_model_assets.py tests/test_book_structure.py
+      - run: python -m pytest -v tests/test_hierarchical_book_summary.py tests/test_book_intelligence.py tests/test_book_model_assets.py tests/test_book_structure.py tests/test_book_semantic_selection.py
       - run: python -m scripts.benchmark_book_semantic --out book-semantic.json
         env:
           HF_HOME: ${{ runner.temp }}/book-semantic-hf

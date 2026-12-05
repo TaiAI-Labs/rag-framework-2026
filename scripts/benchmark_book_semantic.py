@@ -80,6 +80,13 @@ def _benchmark(report, books, model_path, start):
         "overview_hits_at_least_9": {"actual": overview_hits, "required": 9, "passed": overview_hits >= 9},
     }
     report["passed"] = all(check["passed"] for check in report["acceptance_checks"].values())
+    # Separate experiment: never overwrite the established hierarchy verdict.
+    from scripts.book_semantic_compression import compare_compression
+    try:
+        report["compression_comparison"] = compare_compression(scorer)
+    except (ValueError, TimeoutError) as exc:
+        report["compression_comparison"] = {"passed": False, "error_type": type(exc).__name__,
+                                            "production_approved": False}
 
 
 def main():
