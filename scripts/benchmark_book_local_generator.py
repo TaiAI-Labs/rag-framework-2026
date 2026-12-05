@@ -133,7 +133,11 @@ def run(report):
                     row["quarantine_review"] = quarantine_review_records(request)
                 raw = model(request, cap)
                 # Authored CI fixtures only; never log real user book data.
-                row["raw_completion"] = raw[:32768]
+                if report["prompt_mode"] == "quarantine_select":
+                    row["rendered_completion"] = raw[:32768]
+                    row["completion_origin"] = "deterministically_rendered_selected_excerpts"
+                else:
+                    row["raw_completion"] = raw[:32768]
                 return raw
 
             try:
@@ -187,7 +191,8 @@ def main():
         parser.error("The independent omission audit requires quarantine mode.")
     report = {"scope": "real_cpu_model_structural_pilot", "model": MODEL, "revision": REVISION,
               "prompt_mode": args.mode, "suite": args.suite, "real_model": False, "semantic_verified": False, "complete": False,
-              "passed": False, "cases": []}
+              "passed": False, "cases": [],
+              "output_kind": "extractive_selection" if args.mode == "quarantine_select" else "generated_claims"}
     try:
         run(report)
     finally:
