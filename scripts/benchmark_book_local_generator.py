@@ -56,7 +56,10 @@ def finalize_acceptance(report, expected_cases):
     holdout_required = report["prompt_mode"] in QUARANTINE_MODES and report["suite"] == "pilot"
     report["holdout_required"] = holdout_required
     holdout_passed = not holdout_required or report.get("holdout", {}).get("passed") is True
-    report["passed"] = bool(report["pilot_passed"] and holdout_passed)
+    challenge_required = report["prompt_mode"] == "quarantine_select" and report["suite"] == "pilot"
+    report["compression_challenge_required"] = challenge_required
+    challenge_passed = not challenge_required or report.get("compression_challenge", {}).get("passed") is True
+    report["passed"] = bool(report["pilot_passed"] and holdout_passed and challenge_passed)
 
 
 def provision(root):
@@ -178,6 +181,12 @@ def run(report):
             held["complete"] = len(held["cases"]) == len(HOLDOUT)
             held["failed_case_ids"] = [row["id"] for row in held["cases"] if not row["passed"]]
             held["passed"] = held["complete"] and not held["failed_case_ids"]
+        if report["prompt_mode"] == "quarantine_select" and report["suite"] == "pilot":
+            from scripts.book_selection_challenge import run_challenge
+            model.budget = GenerationBudget(total=8192, context=4096, calls=4)
+            report["compression_challenge"] = run_challenge(model, MODEL + "@" + REVISION + ":quarantine_select")
+            report["compression_challenge"].update(model.budget.report())
+            report["peak_rss_bytes"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss*1024
     finalize_acceptance(report, len(cases))
 
 

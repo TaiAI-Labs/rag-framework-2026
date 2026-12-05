@@ -11,6 +11,8 @@ on:
       - "tests/test_book_local_quarantine.py"
       - "tests/test_book_constrained_selection.py"
       - "scripts/benchmark_book_local_generator.py"
+      - "scripts/book_selection_challenge.py"
+      - "tests/test_book_selection_challenge.py"
       - ".github/workflows/book-local-generator.yml"
   workflow_dispatch:
 
@@ -44,7 +46,7 @@ jobs:
           python-version: "3.12"
       - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
       - run: pip install -e ".[dev,local-models]"
-      - run: python -m pytest -v tests/test_book_local_generator.py tests/test_book_abstractive.py tests/test_book_local_prompt.py tests/test_book_local_quarantine.py tests/test_book_constrained_selection.py
+      - run: python -m pytest -v tests/test_book_local_generator.py tests/test_book_abstractive.py tests/test_book_local_prompt.py tests/test_book_local_quarantine.py tests/test_book_constrained_selection.py tests/test_book_selection_challenge.py
       - run: python -m scripts.benchmark_book_local_generator --mode ${{ matrix.mode }} --out book-local-generation.json
       - uses: actions/upload-artifact@v4
         if: always()
