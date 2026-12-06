@@ -1,0 +1,25 @@
+name: Semantic verification V3 targeted checks
+
+on:
+  push:
+    branches: ["experiments/semantic-verification-v3"]
+
+permissions:
+  contents: read
+
+jobs:
+  fidelity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      RAG_DISABLE_DOTENV: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: ruff check src/books/semantic_verification.py scripts/book_semantic_verification.py tests/test_book_semantic_verification.py
+      - run: python -m pytest -q tests/test_book_semantic_verification.py tests/test_book_evidence_review.py tests/test_book_claim_review_protocol.py

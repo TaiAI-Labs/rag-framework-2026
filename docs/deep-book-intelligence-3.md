@@ -111,3 +111,10 @@ a5f003f: 19/19 completed, 14 pass, 5 fail; Python 3.12 971 passed/1 skipped; sem
 python -m scripts.book_compression_review prepare --input source.json --out compression-review.json
 python -m scripts.book_compression_review compare --input source.json --review-a a.json --review-b b.json --model-dir /path/to/locked-snapshot --out compression-metrics.json
 Operator verifies rights and independence; keep all private. No merge.
+
+
+## Twenty-fifth increment — Semantic Verification V3 deterministic fidelity audit (2026-12-06)
+79833cd: 19/19 completed, 14 success, 5 failure; Python 3.12 978 passed/1 skipped. Hierarchy 24/24 and overview 12/12; H remains 22/24, I 20/24, 48 shared scored pairs, 1192 tokens, 6.10 s. Independent experimental branch 88dcb5f targeted run 47591339052 passed lint and 26 tests. Main branch already contains broader private H/I/lexical compression-review protocol, so do not duplicate or replace it. Real-book labels and independent quality remain unavailable.
+Add opt-in deterministic V3 audit retaining every V1 risk flag and adding explicit numeric/unit pair mismatch, distributed numeric citation support, negation-count and qualification-marker mismatch. Revalidate original candidate report, source offsets, work/edition and claim identity; output only IDs, offsets, hashes and flags. Exact normalized source match bypasses new flags, not legacy risks. No unit conversion, no true semantic scope or entailment detection, no inference, no generation, no automatic filtering, repair or promotion. False positives on valid paraphrase or multi-citation reasoning and false negatives on subtle semantic changes remain possible. Thirteen new authored test cases pending, targeted GitHub-hosted workflow only on isolated experiment branch. Existing NLI, Router, quarantine, local generation and security blockers unchanged. No merge or default changes.
+Private CLI: python -m scripts.book_semantic_verification --input input.json --out verification-audit.json
+Input follows existing book_claim_review schema; use authorized local data, never upload to CI. V3 results are advisory only; later independent review and NLI acceptance required.
