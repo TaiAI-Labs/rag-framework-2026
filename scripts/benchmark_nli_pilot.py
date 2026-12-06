@@ -18,7 +18,7 @@ FIXTURE = Path("evals/nli_vi_pilot_v1/pairs.jsonl")
 CALIBRATION = FIXTURE.with_name("calibration.jsonl")
 
 
-def run(report):
+def run(report, *, subject_anchor=False):
     if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RAG_NLI_PILOT_ISOLATED") != "1":
         raise RuntimeError("Pilot must run in isolated CI")
     import torch
@@ -105,6 +105,51 @@ def run(report):
                                        "production_approved": False}
     report["clause_diagnostic"].update(dispatched_pairs=extra_count, input_tokens=extra_tokens,
                                        elapsed_ms=(time.monotonic()-diagnostic_start)*1000)
+    if subject_anchor:
+        from src.core.nli_subject_anchor import evaluate_anchors
+        if not report["clause_diagnostic"]["complete"]:
+            raise ValueError("Anchor requires complete observed known clause scores")
+        data_fresh = FIXTURE.with_name("localized_fresh.jsonl").read_bytes()
+        fresh = [json.loads(line) for line in data_fresh.decode("utf-8").splitlines() if line.strip()]
+        if len(fresh) != 18 or len({c["domain"] for c in fresh}) != 6:
+            raise ValueError("Incomplete later authored challenge")
+        for domain in {c["domain"] for c in fresh}:
+            if sorted(c["label"] for c in fresh if c["domain"] == domain) != sorted(LABELS):
+                raise ValueError("Incomplete later contrastive group")
+        for field in ("id", "domain", "premise", "hypothesis"):
+            if {c[field] for c in fresh} & {c[field] for c in cases + calibration}:
+                raise ValueError("Later challenge overlaps original data")
+        fresh_plan, fresh_extra = plan_clause_views(fresh)
+        tokens = calls = 0
+        deadline = time.monotonic() + 120
+
+        def score_pair(premise, hypothesis):
+            nonlocal tokens, calls
+            inputs = tokenizer(premise, hypothesis, return_tensors="pt", truncation=False)
+            n = inputs["input_ids"].shape[-1]
+            if (not 1 <= n <= 512 or tokens + n > 32768
+                    or calls >= 72 or time.monotonic() >= deadline):
+                raise ValueError("Anchor additional inference budget exceeded")
+            tokens += n
+            calls += 1
+            with torch.inference_mode():
+                logits = model(**inputs, return_dict=True).logits
+            if tuple(logits.shape) != (1, 3) or time.monotonic() >= deadline:
+                raise ValueError("Invalid or late anchor score")
+            return logits[0].float().tolist()
+
+        fresh_full = [score_pair(c["premise"], c["hypothesis"]) for c in fresh]
+        fresh_local = [[score_pair(part, c["hypothesis"]) for part in parts]
+                       if len(parts) > 1 else [] for c, parts in zip(fresh, fresh_plan, strict=True)]
+        if calls != len(fresh) + fresh_extra:
+            raise RuntimeError("Incomplete anchor inference accounting")
+        known = evaluate_anchors(cases, gate_predictions, clause_scores, minimum=10)
+        later = evaluate_anchors(fresh, fresh_full, fresh_local, minimum=5)
+        report["subject_anchor"] = {"known": known, "later_authored": later,
+                                    "later_fixture_sha256": hashlib.sha256(data_fresh).hexdigest(),
+                                    "additional_pairs": calls, "additional_input_tokens": tokens,
+                                    "passed": known["passed"] and later["passed"],
+                                    "production_approved": False}
     report["peak_rss_bytes"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024
     report["complete"] = True
 
@@ -112,15 +157,16 @@ def run(report):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--subject-anchor", action="store_true")
     args = parser.parse_args()
     report = {"model": MODEL, "revision": REVISION, "complete": False, "passed": False,
               "scope": "isolated_authored_vi_nli_pairs"}
     try:
-        run(report)
+        run(report, subject_anchor=args.subject_anchor)
     finally:
         args.out.write_text(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
         print(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False))
-    return int(not report["passed"])
+    return int(not report["passed"] or (args.subject_anchor and not report.get("subject_anchor", {}).get("passed", False)))
 
 
 if __name__ == "__main__":

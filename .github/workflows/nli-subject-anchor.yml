@@ -1,0 +1,40 @@
+name: NLI subject anchor diagnostic
+
+on:
+  push:
+    branches: ["experiments/nli-subject-anchor-v1"]
+
+permissions:
+  contents: read
+
+jobs:
+  anchor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      RAG_NLI_PILOT_ISOLATED: "1"
+      RAG_DISABLE_DOTENV: "1"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+      TOKENIZERS_PARALLELISM: "false"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -e ".[dev,local-models,qdrant]" "transformers>=4.45,<5"
+      - run: ruff check src/core/nli_subject_anchor.py tests/test_nli_subject_anchor.py scripts/benchmark_nli_pilot.py
+      - run: python -m pytest -q tests/test_nli_subject_anchor.py tests/test_nli_clause_diagnostic.py tests/test_nli_evidence_pilot.py
+      - run: python -m scripts.benchmark_nli_pilot --subject-anchor --out nli-anchor.json
+        env:
+          HF_HOME: ${{ runner.temp }}/nli-hf
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nli-subject-anchor-report
+          path: nli-anchor.json
+          if-no-files-found: warn
