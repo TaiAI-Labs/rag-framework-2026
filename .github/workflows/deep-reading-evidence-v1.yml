@@ -1,4 +1,4 @@
-name: Deep reading evidence and nested summary checks
+name: Deep reading and critical review checks
 
 on:
   push:
@@ -21,5 +21,5 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -e ".[dev]"
-      - run: ruff check src/books/deep_reading_evidence.py scripts/book_deep_reading.py tests/test_book_deep_reading.py src/books/multilevel_summary.py scripts/book_multilevel_summary.py tests/test_book_multilevel_summary.py
-      - run: python -m pytest -q tests/test_book_deep_reading.py tests/test_book_multilevel_summary.py tests/test_book_real_suite.py tests/test_book_claim_review_protocol.py tests/test_book_review_protocol.py
+      - run: ruff check src/books/critical_review.py scripts/book_critical_review.py tests/test_book_critical_review.py src/books/deep_reading_evidence.py scripts/book_deep_reading.py tests/test_book_deep_reading.py src/books/multilevel_summary.py scripts/book_multilevel_summary.py tests/test_book_multilevel_summary.py
+      - run: python -m pytest -q tests/test_book_critical_review.py tests/test_book_deep_reading.py tests/test_book_multilevel_summary.py tests/test_book_real_suite.py tests/test_book_claim_review_protocol.py tests/test_book_review_protocol.py
