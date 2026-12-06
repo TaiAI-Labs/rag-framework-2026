@@ -1,0 +1,25 @@
+name: Multilevel reviewed summary and real book suite checks
+
+on:
+  push:
+    branches: ["experiments/multilevel-reviewed-summary-v1"]
+
+permissions:
+  contents: read
+
+jobs:
+  reviewed-summary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      RAG_DISABLE_DOTENV: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: ruff check src/books/multilevel_summary.py scripts/book_multilevel_summary.py tests/test_book_multilevel_summary.py src/books/real_book_suite.py scripts/book_real_suite.py tests/test_book_real_suite.py
+      - run: python -m pytest -q tests/test_book_multilevel_summary.py tests/test_book_real_suite.py tests/test_book_review_protocol.py tests/test_book_claim_review_protocol.py tests/test_book_contextual_quarantine.py
