@@ -1,0 +1,25 @@
+name: Semantic salience independent protocol checks
+
+on:
+  push:
+    branches: ["experiments/semantic-salience-independent-v1"]
+
+permissions:
+  contents: read
+
+jobs:
+  protocol:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      RAG_DISABLE_DOTENV: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: ruff check src/books/semantic_salience_review.py scripts/book_semantic_salience_review.py tests/test_book_semantic_salience_review.py
+      - run: python -m pytest -q tests/test_book_semantic_salience_review.py tests/test_book_semantic_selection.py tests/test_book_review_protocol.py
