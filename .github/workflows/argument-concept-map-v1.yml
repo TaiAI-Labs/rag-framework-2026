@@ -1,0 +1,25 @@
+name: Argument and concept map targeted checks
+
+on:
+  push:
+    branches: ["experiments/argument-concept-map-v1"]
+
+permissions:
+  contents: read
+
+jobs:
+  argument-map:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      RAG_DISABLE_DOTENV: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: ruff check src/books/argument_map.py scripts/book_argument_map.py tests/test_book_argument_map.py
+      - run: python -m pytest -q tests/test_book_argument_map.py tests/test_book_critical_review.py tests/test_book_deep_reading.py tests/test_book_multilevel_summary.py tests/test_book_claim_review_protocol.py tests/test_book_review_protocol.py tests/test_book_real_suite.py
