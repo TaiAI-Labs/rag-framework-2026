@@ -166,3 +166,23 @@ def test_coverage_private_roundtrip(tmp_path, capsys):
         assert out.stat().st_mode & 0o077 == 0
     with pytest.raises(FileExistsError):
         main(args)
+
+
+def test_fidelity_policy_cli_roundtrip(tmp_path):
+    path = fixture(tmp_path)
+    bundle_path = tmp_path / "bundle.json"
+    main(["prepare", "--input", str(path), "--out", str(bundle_path)])
+    bundle = read_json(bundle_path)
+    args = ["assemble", "--input", str(path), "--risk-policy", "fidelity_v3"]
+    for flag in ("review-a", "review-b"):
+        review = tmp_path / (flag + ".json")
+        review.write_text(json.dumps({"reviewer_id": flag, "bundle_digest": bundle["digest"],
+                                     "labels": {"C1.K1": "supported"}}), encoding="utf-8")
+        args.extend(["--" + flag, str(review)])
+    out = tmp_path / "strict.json"
+    main(args + ["--out", str(out)])
+    result = read_json(out)
+    assert result["risk_policy"] == "fidelity_v3"
+    assert result["selected_claims"] == 1
+    assert len(result["fidelity_audit_digest"]) == 64
+    assert not result["production_approved"]

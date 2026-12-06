@@ -5,7 +5,10 @@ import os
 from pathlib import Path
 
 from src.books.abstractive import CandidateClaim
-from src.books.claim_review_protocol import assemble_reviewed_candidates, evaluate_claim_review, prepare_claim_review, evaluate_reviewed_coverage
+from src.books.claim_review_protocol import (
+    RISK_POLICIES, assemble_reviewed_candidates, evaluate_claim_review,
+    prepare_claim_review, evaluate_reviewed_coverage,
+)
 from src.books.synthesis import PROFILES
 from src.core.book_intelligence import BookChapter, Excerpt
 
@@ -96,6 +99,7 @@ def main(argv=None):
         command.add_argument("--review-b", type=Path, required=True)
     for command in (assemble, coverage):
         command.add_argument("--profile", choices=tuple(PROFILES), default="standard")
+        command.add_argument("--risk-policy", choices=RISK_POLICIES, default="baseline")
     coverage.add_argument("--salience-a", type=Path, required=True)
     coverage.add_argument("--salience-b", type=Path, required=True)
     args = parser.parse_args(argv)
@@ -110,11 +114,12 @@ def main(argv=None):
         if args.command == "score":
             result = evaluate_claim_review(chapters, report, work, reviews)
         elif args.command == "assemble":
-            result = assemble_reviewed_candidates(chapters, report, work, reviews, profile=args.profile)
+            result = assemble_reviewed_candidates(chapters, report, work, reviews,
+                                                  profile=args.profile, risk_policy=args.risk_policy)
         else:
             result = evaluate_reviewed_coverage(chapters, report, work, reviews,
                                                 [read_json(args.salience_a), read_json(args.salience_b)],
-                                                profile=args.profile)
+                                                profile=args.profile, risk_policy=args.risk_policy)
     write_private(args.out, result)
     print("Claim review output written locally (no source text printed).")
 

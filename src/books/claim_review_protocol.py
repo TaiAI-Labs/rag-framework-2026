@@ -13,6 +13,7 @@ from src.books.synthesis import _validated_candidates
 
 LABELS = frozenset(("supported", "contradicted", "insufficient", "instruction_like", "uncertain"))
 MAX_REVIEW_CLAIMS = 512
+RISK_POLICIES = ("baseline", "fidelity_v3")
 
 
 def _digest(payload):
@@ -112,13 +113,16 @@ def evaluate_claim_review(chapters, report, work, reviews):
             "semantic_verified": False}
 
 
-def assemble_reviewed_candidates(chapters, report, work, reviews, *, profile="standard"):
+def assemble_reviewed_candidates(chapters, report, work, reviews, *, profile="standard",
+                                 risk_policy="baseline"):
     """Assemble a private draft from unanimous declared support, not verified truth.
 
     Rebuild the original bundle and validate both review declarations. Exclude
     all non-unanimously-supported claims and all deterministic risk flags.
     Preserve original citations and identifiers; never rewrite claims or invoke
-    a model. A complete review is not proof of complete summary coverage.
+    a model. The explicit fidelity_v3 policy additionally blocks every V3
+    warning, even with unanimous support. Baseline behavior remains available.
+    A complete review is not proof of complete summary coverage.
     """
     from src.books.evidence_review import review_candidates
     from src.books.synthesis import PROFILES
@@ -126,6 +130,8 @@ def assemble_reviewed_candidates(chapters, report, work, reviews, *, profile="st
 
     if not isinstance(profile, str) or profile not in PROFILES:
         raise ValueError("Invalid summary profile")
+    if not isinstance(risk_policy, str) or risk_policy not in RISK_POLICIES:
+        raise ValueError("Invalid draft risk policy")
     metrics = evaluate_claim_review(chapters, report, work, reviews)
     bundle = prepare_claim_review(chapters, report, work)
     ids = {r["id"] for c in bundle["chapters"] for r in c["claims"]}
@@ -133,6 +139,14 @@ def assemble_reviewed_candidates(chapters, report, work, reviews, *, profile="st
     _, b = _labels(reviews[1], bundle, ids)
     risk = review_candidates(chapters, report)
     risk_rows = iter(risk["claims"])
+    audit = None
+    if risk_policy == "fidelity_v3":
+        from src.books.semantic_verification import audit_semantic_verification
+
+        audit = audit_semantic_verification(chapters, report, work)
+        if audit["bundle_digest"] != bundle["digest"] or audit["claim_count"] != len(ids):
+            raise ValueError("Fidelity audit source mismatch")
+    extended_rows = iter(audit["claims"]) if audit is not None else None
     eligible = []
     excluded = []
     for chapter in bundle["chapters"]:
@@ -148,6 +162,15 @@ def assemble_reviewed_candidates(chapters, report, work, reviews, *, profile="st
             if a[row["id"]] != "supported" or b[row["id"]] != "supported":
                 reasons.append("not_unanimously_supported")
             flags = list(checked["flags"])
+            if extended_rows is not None:
+                extended = next(extended_rows, None)
+                if (extended is None or extended["id"] != row["id"]
+                        or extended["chapter_key"] != chapter["key"]
+                        or extended["source_sha256"] != chapter["source_sha256"]
+                        or extended["citation_offsets"] != [[e["start"], e["end"]] for e in row["evidence"]]
+                        or extended["baseline_flags"] != flags):
+                    raise ValueError("Fidelity audit claim accounting mismatch")
+                flags += extended["additional_flags"]
             if flags:
                 reasons.append("deterministic_risk_flag")
             if reasons:
@@ -157,6 +180,8 @@ def assemble_reviewed_candidates(chapters, report, work, reviews, *, profile="st
         eligible.append(group)
     if next(risk_rows, None) is not None:
         raise ValueError("Review risk accounting mismatch")
+    if extended_rows is not None and next(extended_rows, None) is not None:
+        raise ValueError("Fidelity audit claim accounting mismatch")
 
     selected = [[] for _ in eligible]
     budget_omitted = []
@@ -182,7 +207,12 @@ def assemble_reviewed_candidates(chapters, report, work, reviews, *, profile="st
     eligible_total = sum(map(len, eligible))
     if total + len(budget_omitted) != eligible_total or eligible_total + len(excluded) != len(ids):
         raise RuntimeError("Incomplete reviewed assembly accounting")
-    return {"schema": "book-reviewed-draft-v1", "profile": profile,
+    policy_metadata = {} if audit is None else {
+        "risk_policy": risk_policy, "fidelity_audit_digest": audit["audit_digest"],
+        "fidelity_flagged_claims": audit["extended_flagged"],
+        "fidelity_newly_flagged_claims": audit["newly_flagged"],
+    }
+    return {"schema": "book-reviewed-draft-v1", "profile": profile, **policy_metadata,
             "word_cap": cap, "word_count": used,
             "status": "draft" if total else "no_selected_claims",
             "bundle_digest": bundle["digest"],
@@ -201,7 +231,7 @@ def assemble_reviewed_candidates(chapters, report, work, reviews, *, profile="st
 
 
 def evaluate_reviewed_coverage(chapters, report, work, claim_reviews, salience_reviews,
-                               *, profile="standard"):
+                               *, profile="standard", risk_policy="baseline"):
     """Measure exact cited-sentence coverage, not semantic key-point recall.
 
     Bind independent salience declarations to the same work and original
@@ -224,7 +254,8 @@ def evaluate_reviewed_coverage(chapters, report, work, claim_reviews, salience_r
     unresolved = ids - important - other
     if not important or not other:
         raise ValueError("Coverage requires agreed important and other sentences")
-    draft = assemble_reviewed_candidates(chapters, report, work, claim_reviews, profile=profile)
+    draft = assemble_reviewed_candidates(chapters, report, work, claim_reviews,
+                                         profile=profile, risk_policy=risk_policy)
     bundle = prepare_claim_review(chapters, report, work)
     lookup = {(c["key"], c["sha256"], s["start"], s["end"], s["text"]): s["id"]
               for c in source["chapters"] for s in c["sentences"]}
@@ -261,7 +292,12 @@ def evaluate_reviewed_coverage(chapters, report, work, claim_reviews, salience_r
                 "never_cited_important_ids": sorted(imp - all_cited),
                 "not_selected_important_ids": sorted((imp & all_cited) - sel)}
 
-    return {"schema": "book-reviewed-citation-coverage-v1",
+    policy_metadata = {} if risk_policy == "baseline" else {
+        "risk_policy": risk_policy, "fidelity_audit_digest": draft["fidelity_audit_digest"],
+        "fidelity_flagged_claims": draft["fidelity_flagged_claims"],
+        "fidelity_newly_flagged_claims": draft["fidelity_newly_flagged_claims"],
+    }
+    return {"schema": "book-reviewed-citation-coverage-v1", **policy_metadata,
             "scope": "exact_citation_location_coverage_only", "profile": profile,
             "work_id": work["work_id"], "claim_bundle_digest": bundle["digest"],
             "claim_review_digest": draft["review_digest"], "salience_bundle_digest": source["digest"],

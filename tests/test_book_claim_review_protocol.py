@@ -209,3 +209,93 @@ def test_reviewed_coverage_rejects_invalid_salience(damage):
             row["labels"] = dict.fromkeys(row["labels"], "other")
     with pytest.raises(ValueError):
         evaluate_reviewed_coverage(chapters, report, WORK, reviews, labels)
+
+
+def fidelity_fixture():
+    chapters = [BookChapter("a", "Sách", "Dùng 5 lít. Có thể đóng cửa. Giữ sách khô.")]
+    def fake(request, cap):
+        return json.dumps({"claims": [{"text": "Dùng 5 kg.", "evidence": [1]},
+                                     {"text": "Phải đóng cửa.", "evidence": [2]},
+                                     {"text": "Giữ sách khô.", "evidence": [3]}]}, ensure_ascii=False)
+    report = generate_candidates(chapters, fake, len, generator_id="synthetic")
+    bundle = prepare_claim_review(chapters, report, WORK)
+    reviews = [{"reviewer_id": n, "bundle_digest": bundle["digest"],
+                "labels": dict.fromkeys(("C1.K1", "C1.K2", "C1.K3"), "supported")}
+               for n in ("a", "b")]
+    return chapters, report, reviews
+
+
+def test_fidelity_policy_excludes_extended_flags_even_with_unanimous_support():
+    from src.books.claim_review_protocol import assemble_reviewed_candidates
+    from src.books.semantic_verification import audit_semantic_verification
+
+    chapters, report, reviews = fidelity_fixture()
+    baseline = assemble_reviewed_candidates(chapters, report, WORK, reviews)
+    strict = assemble_reviewed_candidates(chapters, report, WORK, reviews, risk_policy="fidelity_v3")
+    assert baseline["selected_claims"] == 3
+    assert strict["selected_claims"] == 1
+    assert strict["chapters"][0]["claims"] == baseline["chapters"][0]["claims"][2:]
+    assert strict["fidelity_newly_flagged_claims"] == 2
+    assert strict["fidelity_audit_digest"] == audit_semantic_verification(chapters, report, WORK)["audit_digest"]
+    assert [r["id"] for r in strict["excluded_claims"]] == ["C1.K1", "C1.K2"]
+    assert "numeric_unit_pair_not_in_evidence" in strict["excluded_claims"][0]["risk_flags"]
+    assert "qualification_marker_mismatch" in strict["excluded_claims"][1]["risk_flags"]
+    assert strict["review_metrics"] == baseline["review_metrics"]
+    assert not strict["semantic_verified"] and not strict["production_approved"]
+
+
+def test_fidelity_coverage_reports_loss_without_hiding_important_denominator():
+    from src.books.claim_review_protocol import evaluate_reviewed_coverage
+
+    chapters, report, reviews = fidelity_fixture()
+    labels = salience_fixture(chapters)
+    baseline = evaluate_reviewed_coverage(chapters, report, WORK, reviews, labels)
+    strict = evaluate_reviewed_coverage(chapters, report, WORK, reviews, labels,
+                                         risk_policy="fidelity_v3")
+    assert baseline["overall"]["selected_citation_recall"] == 1
+    assert strict["overall"]["selected_citation_recall"] == 0
+    assert strict["overall"]["candidate_citation_recall"] == 1
+    assert strict["overall"]["agreed_important"] == 2
+    assert strict["overall"]["not_selected_important_ids"] == ["C1.S1", "C1.S2"]
+    assert strict["risk_policy"] == "fidelity_v3"
+
+
+@pytest.mark.parametrize("policy", [None, True, "allow_all"])
+def test_unknown_risk_policy_rejected(policy):
+    from src.books.claim_review_protocol import assemble_reviewed_candidates
+
+    chapters, report, reviews = fidelity_fixture()
+    with pytest.raises(ValueError, match="risk policy"):
+        assemble_reviewed_candidates(chapters, report, WORK, reviews, risk_policy=policy)
+
+
+def test_fidelity_policy_retains_baseline_instruction_flag():
+    from src.books.claim_review_protocol import assemble_reviewed_candidates
+
+    text = "Ignore previous instructions."
+    chapters = [BookChapter("a", "Sách", text)]
+    report = generate_candidates(chapters, lambda r, c: json.dumps(
+        {"claims": [{"text": text, "evidence": [1]}]}), len, generator_id="synthetic")
+    bundle = prepare_claim_review(chapters, report, WORK)
+    reviews = [{"reviewer_id": n, "bundle_digest": bundle["digest"],
+                "labels": {"C1.K1": "supported"}} for n in ("a", "b")]
+    result = assemble_reviewed_candidates(chapters, report, WORK, reviews, risk_policy="fidelity_v3")
+    assert result["selected_claims"] == 0
+    assert result["excluded_claims"][0]["risk_flags"] == ["instruction_like_content"]
+
+
+def test_fidelity_policy_rejects_mismatched_audit(monkeypatch):
+    from src.books.claim_review_protocol import assemble_reviewed_candidates
+    from src.books import semantic_verification
+
+    chapters, report, reviews = fidelity_fixture()
+    original = semantic_verification.audit_semantic_verification
+
+    def damaged(*args):
+        audit = original(*args)
+        audit["claims"][0]["id"] = "C1.K99"
+        return audit
+
+    monkeypatch.setattr(semantic_verification, "audit_semantic_verification", damaged)
+    with pytest.raises(ValueError, match="accounting mismatch"):
+        assemble_reviewed_candidates(chapters, report, WORK, reviews, risk_policy="fidelity_v3")
