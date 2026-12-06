@@ -11,3 +11,7 @@ Stop tuning score fusion. Pilot uses MoritzLaurer/mDeBERTa-v3-base-mnli-xnli, MI
 
 ## 2026-12-06 — clause diagnostic results
 Run 47624539734, job 146002911932 (df8ecdb): original 27/36, accepted entailment 9, false 2; strongest clause 31/36 (9 entailment, 11 neutral, 11 contradiction), accepted entailment 9, false 1; conservative consensus 8 accepted correct, zero false. 54 extra scored pairs / 2654 tokens / 5318.8 ms. None passes the predeclared gate; no policy or threshold changes. Separate localized evidence run 47624441695 at d352a01 also failed; not integrated. Freeze these exposed comparisons rather than tune on their labels. Semantic fidelity V3 is a separate deterministic review diagnostic, not NLI or evidence acceptance. Production still blocked.
+
+
+## 2026-12-06 — subject-anchor result
+Run 47631950021, 6c9d7c9: 19 selected tests pass, real-model gate fails. Known 30/36 (9/11/10), true accepts 7, false 1, 9 ambiguous; later authored 16/18 (6/6/4), true accepts 2, false 0, 10 ambiguous. Strongest clause remains 31/36 on known. Do not tune lexical anchors or acceptance margins on exposed labels. NLI still blocked; consider a separately verified alternative model and genuinely independent dataset before more candidate tuning. No default changes.
