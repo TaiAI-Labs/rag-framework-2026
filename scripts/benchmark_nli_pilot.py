@@ -17,7 +17,7 @@ FIXTURE = Path("evals/nli_vi_pilot_v1/pairs.jsonl")
 CALIBRATION = FIXTURE.with_name("calibration.jsonl")
 
 
-def run(report):
+def run(report, *, localized_audit=False):
     if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RAG_NLI_PILOT_ISOLATED") != "1":
         raise RuntimeError("Pilot must run in isolated CI")
     import torch
@@ -69,20 +69,58 @@ def run(report):
     report["latency_p95_ms"] = sorted(latency[:len(cases)])[(95 * len(cases) + 99) // 100 - 1]
     report["peak_rss_bytes"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024
     report["complete"] = True
+    if localized_audit:
+        from src.core.nli_localized_evidence import compare_localized
+        fresh_data = FIXTURE.with_name("localized_fresh.jsonl").read_bytes()
+        fresh = [json.loads(line) for line in fresh_data.decode("utf-8").splitlines() if line.strip()]
+        if len(fresh) != 18 or len({c["domain"] for c in fresh}) != 6:
+            raise ValueError("Incomplete new authored challenge")
+        for domain in {c["domain"] for c in fresh}:
+            if sorted(c["label"] for c in fresh if c["domain"] == domain) != sorted(LABELS):
+                raise ValueError("Incomplete fresh contrastive group")
+        for field in ("id", "domain", "premise", "hypothesis"):
+            if {c[field] for c in fresh} & {c[field] for c in cases + calibration}:
+                raise ValueError("Fresh challenge overlaps previous data")
+        charged = pairs = 0
+
+        def score_pair(premise, hypothesis):
+            nonlocal charged, pairs
+            inputs = tokenizer(premise, hypothesis, return_tensors="pt", truncation=False)
+            units = inputs["input_ids"].shape[-1]
+            if not 1 <= units <= 512 or charged + units > 65536 or pairs >= 256:
+                raise ValueError("Localized audit inference budget exceeded")
+            charged += units
+            pairs += 1
+            with torch.inference_mode():
+                logits = model(**inputs, return_dict=True).logits
+            if tuple(logits.shape) != (1, 3):
+                raise ValueError("Unexpected localized logit shape")
+            return logits[0].float().tolist()
+
+        fresh_scores = [score_pair(c["premise"], c["hypothesis"]) for c in fresh]
+        old = compare_localized(cases, gate_predictions, score_pair, minimum=10)
+        new = compare_localized(fresh, fresh_scores, score_pair, minimum=5)
+        report["localized_audit"] = {
+            "fresh_fixture_sha256": hashlib.sha256(fresh_data).hexdigest(),
+            "known": old, "fresh_authored": new, "additional_pairs": pairs,
+            "additional_input_tokens": charged,
+            "passed": old["passed"] and new["passed"], "production_approved": False}
+
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--localized-audit", action="store_true")
     args = parser.parse_args()
     report = {"model": MODEL, "revision": REVISION, "complete": False, "passed": False,
               "scope": "isolated_authored_vi_nli_pairs"}
     try:
-        run(report)
+        run(report, localized_audit=args.localized_audit)
     finally:
         args.out.write_text(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
         print(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False))
-    return int(not report["passed"])
+    return int(not report["passed"] or (args.localized_audit and not report.get("localized_audit", {}).get("passed", False)))
 
 
 if __name__ == "__main__":

@@ -1,0 +1,40 @@
+name: NLI localized evidence diagnostic
+
+on:
+  push:
+    branches: ["experiments/nli-localized-evidence-v1"]
+
+permissions:
+  contents: read
+
+jobs:
+  localized:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      RAG_NLI_PILOT_ISOLATED: "1"
+      RAG_DISABLE_DOTENV: "1"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+      TOKENIZERS_PARALLELISM: "false"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -e ".[dev,local-models,qdrant]" "transformers>=4.45,<5"
+      - run: ruff check src/core/nli_localized_evidence.py tests/test_nli_localized_evidence.py scripts/benchmark_nli_pilot.py
+      - run: python -m pytest -q tests/test_nli_localized_evidence.py tests/test_nli_evidence_pilot.py
+      - run: python -m scripts.benchmark_nli_pilot --localized-audit --out nli-localized.json
+        env:
+          HF_HOME: ${{ runner.temp }}/nli-hf
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nli-localized-report
+          path: nli-localized.json
+          if-no-files-found: warn
