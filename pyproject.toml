@@ -67,6 +67,8 @@ local-models = [
     # The default reranker (AITeamVN/Vietnamese_Reranker) ships only a
     # SentencePiece tokenizer; without this reranking is disabled.
     "sentencepiece>=0.2.0",
+    # Security audit floor for the local-model dependency chain.
+    "filelock>=4.3.0,<5",
 ]
 # Qdrant is part of the core install now; the extra stays so old commands work.
 qdrant = []

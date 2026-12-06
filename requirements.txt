@@ -35,6 +35,8 @@ tiktoken>=0.7.0
 # [local-models] HuggingFace embeddings + rerankers (pulls in torch)
 sentence-transformers>=3.0.0
 sentencepiece>=0.2.0
+# Runtime audit 47591335419: all 30 reported filelock findings fixed by 4.3.0.
+filelock>=4.3.0,<5
 
 # [qdrant] vector store; Chroma remains an opt-in local extra, not in the production image.
 qdrant-client==1.20.0
