@@ -10,6 +10,7 @@ import time
 from src.core.local_model_assets import verify_locked_snapshot
 from src.core.nli_model_manifest import nli_manifest
 from src.core.nli_evidence_pilot import LABELS, calibration_margin, evaluate
+from src.core.nli_clause_diagnostic import compare_views, plan_clause_views
 
 MODEL = "MoritzLaurer/mDeBERTa-v3-base-mnli-xnli"
 REVISION = "704310ca0bb8eb15bca150fc1e11083cd423dd02"
@@ -32,6 +33,7 @@ def run(report):
     calibration_data = CALIBRATION.read_bytes()
     calibration = [json.loads(line) for line in calibration_data.decode("utf-8").splitlines() if line.strip()]
     report["calibration_sha256"] = hashlib.sha256(calibration_data).hexdigest()
+    clause_plan, expected_extra = plan_clause_views(cases)
     start = time.perf_counter()
     manifest = nli_manifest()
     path = snapshot_download(MODEL, revision="704310ca0bb8eb15bca150fc1e11083cd423dd02",
@@ -67,6 +69,42 @@ def run(report):
     report["calibration_cases"] = len(calibration)
     report["calibrated_abstention"] = evaluate(cases, gate_predictions, margin)
     report["latency_p95_ms"] = sorted(latency[:len(cases)])[(95 * len(cases) + 99) // 100 - 1]
+    # Same loaded, locked model. No extra download, no changes to baseline.
+    # Evaluate literal views only on the frozen authored evaluation split.
+    clause_scores = []
+    extra_count = extra_tokens = 0
+    diagnostic_start = time.monotonic()
+    try:
+        with torch.inference_mode():
+            for case, clauses in zip(cases, clause_plan, strict=True):
+                local = []
+                if len(clauses) > 1:
+                    for clause in clauses:
+                        if time.monotonic() - diagnostic_start >= 120:
+                            raise TimeoutError("Clause diagnostic deadline exceeded")
+                        inputs = tokenizer(clause, case["hypothesis"], return_tensors="pt",
+                                           truncation=False)
+                        tokens = inputs["input_ids"].shape[-1]
+                        if (not 1 <= tokens <= 512 or extra_tokens + tokens > 65536
+                                or extra_count >= expected_extra):
+                            raise ValueError("Clause diagnostic inference budget exceeded")
+                        extra_tokens += tokens
+                        extra_count += 1
+                        logits = model(**inputs, return_dict=True).logits
+                        if tuple(logits.shape) != (1, 3):
+                            raise ValueError("Unexpected clause logit shape")
+                        local.append(logits[0].float().tolist())
+                        if time.monotonic() - diagnostic_start >= 120:
+                            raise TimeoutError("Clause diagnostic deadline exceeded")
+                clause_scores.append(local)
+        if extra_count != expected_extra:
+            raise ValueError("Incomplete clause scoring")
+        report["clause_diagnostic"] = compare_views(cases, gate_predictions, clause_scores)
+    except (ValueError, TimeoutError) as exc:
+        report["clause_diagnostic"] = {"complete": False, "error_type": type(exc).__name__,
+                                       "production_approved": False}
+    report["clause_diagnostic"].update(dispatched_pairs=extra_count, input_tokens=extra_tokens,
+                                       elapsed_ms=(time.monotonic()-diagnostic_start)*1000)
     report["peak_rss_bytes"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024
     report["complete"] = True
 
