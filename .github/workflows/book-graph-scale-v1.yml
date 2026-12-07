@@ -1,0 +1,21 @@
+name: Book graph scale targeted checks
+on:
+  push:
+    branches: [experiments/book-graph-scale-v1]
+permissions:
+  contents: read
+jobs:
+  graph-scale:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: ruff check scripts/benchmark_book_graph_scale.py tests/test_book_graph_crash_recovery.py
+      - run: python -m pytest -v tests/test_book_graph_crash_recovery.py tests/test_book_graph_disk_query.py tests/test_book_graph_persistent_index.py
+      - run: python -m scripts.benchmark_book_graph_scale
