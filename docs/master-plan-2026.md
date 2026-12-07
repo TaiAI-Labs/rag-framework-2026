@@ -17,6 +17,8 @@ Goal: source-grounded Vietnamese/multilingual retrieval, deep reading, book revi
 | Book | Graph index Phase 2A | 7/7 integrated tests pass; earlier 240/240 parity |
 | Book | Persistent graph projection Phase 2B | 6/6 integrated tests pass |
 | Book | Disk graph query Phase 2C | 4/4 integrated tests pass |
+| Book | Graph crash recovery | Targeted 4/4 PASS, integration pending |
+| Book | Graph scale | 64/256 nodes, 1240/1240 RAM/disk exact parity; integration pending |
 | Core | Sustained mixed read/write | 4/4 recovered; intermittent timeout unresolved |
 | Reasoning | Automatic entity extraction | Leading conditional correction accepted; integrated suite green |
 | Reasoning | Relation inference, cross-book synthesis, deep review generation | Not implemented |
@@ -50,3 +52,6 @@ Candidate 017a255, run 47755917147: lint and 90 combined tests passed, including
 
 ## a033e46 acceptance and disk/RAM matched benchmark
 19 completed, 14 passed, 5 failed. Python 3.12 1188 passed, 1 skipped, 16 subtests; long-form 344 passed, including four disk session tests. Qdrant and sustained 4/4. Add three alternating-order matched RAM/disk trials (240 queries per mode per round), exact baseline parity, setup and query p95, bounded separate-connection writer contention probe and actual reviewed update after reader close. Strict functional gate, no speed threshold or promotion. Synthetic small graph only; no large-scale or simultaneous multiwriter claim. Use existing long-form workflow and artifact. Next P0 alternative NLI model independent evaluation, router, local generation, security/container; P1 scale and concurrency. No merge, no gate relaxation.
+
+## 6cc829a acceptance and scale/recovery integration
+19 completed, 14 passed, 5 failed. Python 3.12 1188 passed/1 skipped; long-form 344 passed. Parallel matched disk/RAM benchmark passed including writer contention. Scale experiment 2628151 run 47788043922: 14 tests passed; 64 nodes/32 edges/240 queries and 256 nodes/128 edges/1000 queries, zero mismatches. RAM versus disk query times 263.674/289.472 ms and 2405.285/2806.914 ms; setup 99.125/92.598 and 375.108/345.855 ms. Python traced allocation peaks similar, not RSS. Source-backed synthetic labels only. Disk slower at repeated queries; retain RAM default and disk opt-in. Five dependency blobs match. Import exact recovery test and scale script, extend existing long-form workflow and artifact, no branch-only workflow. Four recovery tests passed previously and in scale run; integrated CI pending. P0 next: alternate NLI evaluation on disjoint sources, router, local generation, security/container and independent real-book quality; no repeated tuning on exposed NLI set. P1 graph schema versioning and larger workload, no production claim. No merge, no gate relaxation.
