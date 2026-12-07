@@ -5,7 +5,7 @@ Goal: source-grounded Vietnamese/multilingual retrieval, deep reading, book revi
 | Phase | Work | Status |
 |---|---|---|
 | Core | Recovery, transactional index, retrieval 2.0, real concurrent retrieval, mixed read/write, Knowledge Library 2.0 | Existing benchmark passes |
-| Core | Qdrant transport | Latest 4/4 on f965c96; intermittent transport unresolved |
+| Core | Qdrant transport | Latest 4/4 on a033e46; intermittent transport unresolved |
 | Core | Benchmark cache / selective executor | Continued acceptance |
 | Book | Hierarchical semantic, compression, verification, fidelity, quarantine, real-book suite | Existing CI evidence; real-book semantic acceptance incomplete |
 | Book | Multi-level summary, deep reading, critical review, multi-book, argument map, cross-book relations | Integrated tests pass |
@@ -16,7 +16,7 @@ Goal: source-grounded Vietnamese/multilingual retrieval, deep reading, book revi
 | Book | Graph persistence and retrieval Phase 1 | 9/9 storage tests integrated; full source revalidation |
 | Book | Graph index Phase 2A | 7/7 integrated tests pass; earlier 240/240 parity |
 | Book | Persistent graph projection Phase 2B | 6/6 integrated tests pass |
-| Book | Disk graph query Phase 2C | Direct SQL read session implemented; CI pending |
+| Book | Disk graph query Phase 2C | 4/4 integrated tests pass |
 | Core | Sustained mixed read/write | 4/4 recovered; intermittent timeout unresolved |
 | Reasoning | Automatic entity extraction | Leading conditional correction accepted; integrated suite green |
 | Reasoning | Relation inference, cross-book synthesis, deep review generation | Not implemented |
@@ -47,3 +47,6 @@ Candidate 017a255, run 47755917147: lint and 90 combined tests passed, including
 
 ## f965c96 acceptance and disk query Phase 2C
 19 completed, 14 passed, 5 failed. Python 3.12 1184 passed, 1 skipped, 16 subtests; long-form 340 passed, including six persistent projection tests. Qdrant and sustained both 4/4. Add opt-in DiskGraphSession: rebuild authorized source graph and validate exact snapshot and normalized projection within the same read transaction used for queries; slot-scoped SQL, deterministic ordering, no RAM SQL rebuild. Four synthetic tests include parity across filters/depth/limits, restart and slot isolation, rollback of changed rows, stale review and tampering. DELETE journal read transaction may block writers; close promptly. Full validation still uses memory; edge output scans slot edges; no speed or scalability claim. Next: integrated CI, direct disk/RAM A/B including setup, writer contention and larger graph; alternative NLI model on disjoint data remains P0 along with router/local generation/security/container. No merge or gate relaxation.
+
+## a033e46 acceptance and disk/RAM matched benchmark
+19 completed, 14 passed, 5 failed. Python 3.12 1188 passed, 1 skipped, 16 subtests; long-form 344 passed, including four disk session tests. Qdrant and sustained 4/4. Add three alternating-order matched RAM/disk trials (240 queries per mode per round), exact baseline parity, setup and query p95, bounded separate-connection writer contention probe and actual reviewed update after reader close. Strict functional gate, no speed threshold or promotion. Synthetic small graph only; no large-scale or simultaneous multiwriter claim. Use existing long-form workflow and artifact. Next P0 alternative NLI model independent evaluation, router, local generation, security/container; P1 scale and concurrency. No merge, no gate relaxation.

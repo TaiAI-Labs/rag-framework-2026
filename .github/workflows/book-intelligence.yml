@@ -30,6 +30,7 @@ on:
       - "tests/test_book_graph_persistent_index.py"
       - "tests/test_book_graph_disk_query.py"
       - "scripts/benchmark_book_graph_index.py"
+      - "scripts/benchmark_book_graph_disk.py"
       - "tests/test_book_graph_store.py"
       - "tests/test_book_knowledge_graph.py"
       - "tests/test_book_argument_map.py"
@@ -78,6 +79,7 @@ jobs:
       - run: python -m scripts.benchmark_book_windows --out book-windows.json
       - run: python -m scripts.benchmark_book_checkpoint --out book-checkpoint.json
       - run: python -m scripts.benchmark_book_abstractive --out book-abstractive.json
+      - run: python -m scripts.benchmark_book_graph_disk --out book-graph-disk.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -87,4 +89,5 @@ jobs:
             book-windows.json
             book-checkpoint.json
             book-abstractive.json
+            book-graph-disk.json
           if-no-files-found: warn
