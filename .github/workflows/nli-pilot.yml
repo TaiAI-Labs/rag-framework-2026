@@ -14,6 +14,9 @@ on:
       - "src/core/local_model_assets.py"
       - "scripts/benchmark_nli_pilot.py"
       - "scripts/benchmark_nli_candidate.py"
+      - "scripts/benchmark_nli_candidate_v3.py"
+      - "tests/test_nli_candidate_v3.py"
+      - "evals/nli_vi_candidate_v3/**"
       - "evals/nli_vi_candidate_v2/**"
       - "tests/test_nli_evidence_pilot.py"
       - "evals/nli_vi_pilot_v1/**"
@@ -48,11 +51,11 @@ jobs:
           python-version: "3.12"
       - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
       - run: pip install -e ".[dev,local-models,qdrant]" "transformers>=4.45,<5"
-      - run: python -m pytest -v tests/test_nli_evidence_pilot.py tests/test_nli_clause_diagnostic.py tests/test_nli_reverse_diagnostic.py tests/test_nli_relevance_diagnostic.py
+      - run: python -m pytest -v tests/test_nli_evidence_pilot.py tests/test_nli_clause_diagnostic.py tests/test_nli_reverse_diagnostic.py tests/test_nli_relevance_diagnostic.py tests/test_nli_candidate_v3.py
       - run: python -m scripts.benchmark_nli_pilot --out nli-pilot.json
         env:
           HF_HOME: ${{ runner.temp }}/nli-hf
-      - run: python -m scripts.benchmark_nli_candidate --out nli-candidate.json
+      - run: python -m scripts.benchmark_nli_candidate_v3 --out nli-candidate-v3.json
         if: ${{ !cancelled() }}
         env:
           HF_HOME: ${{ runner.temp }}/nli-hf
@@ -62,5 +65,5 @@ jobs:
           name: nli-pilot
           path: |
             nli-pilot.json
-            nli-candidate.json
+            nli-candidate-v3.json
           if-no-files-found: warn
