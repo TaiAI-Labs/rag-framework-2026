@@ -18,6 +18,8 @@ def test_literal_offsets(text, expected):
 @pytest.mark.parametrize("text", ["Kho khô.", "Kho cần khô và sạch.",
                                   "Kho cần khô. Cây cần nước.",
                                   "Nếu trời mưa kho cần khô.",
+                                  "Khi trời mưa kho cần khô.",
+                                  "  NẾU trời mưa kho cần khô.",
                                   "Kho cần khô nếu mưa khi tối.",
                                   "Kho cần giữ khô, sạch."])
 def test_abstains_on_unsupported_grammar(text):

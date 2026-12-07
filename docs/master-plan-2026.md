@@ -5,7 +5,7 @@ Goal: source-grounded Vietnamese/multilingual retrieval, deep reading, book revi
 | Phase | Work | Status |
 |---|---|---|
 | Core | Recovery, transactional index, retrieval 2.0, real concurrent retrieval, mixed read/write, Knowledge Library 2.0 | Existing benchmark passes |
-| Core | Qdrant transport | 4/4 twice consecutively; monitor after two failures |
+| Core | Qdrant transport | 4/4 three consecutive runs; monitor after two failures |
 | Core | Benchmark cache / selective executor | Continued acceptance |
 | Book | Hierarchical semantic, compression, verification, fidelity, quarantine, real-book suite | Existing CI evidence; real-book semantic acceptance incomplete |
 | Book | Multi-level summary, deep reading, critical review, multi-book, argument map, cross-book relations | Integrated tests pass |
@@ -13,10 +13,13 @@ Goal: source-grounded Vietnamese/multilingual retrieval, deep reading, book revi
 | Book | Entity attribute binding | 16/16 synthetic tests pass |
 | Book | Real-model semantic matching | BGE-M3 pilot passed: precision 1.0, recall 11/12; synthetic sources |
 | Book | Reviewed knowledge graph | 11/11 integrated tests pass |
-| Reasoning | Automatic entity extraction | Rule-based proposal pilot added; CI pending |
+| Reasoning | Automatic entity extraction | 0320ab6 regression: 1 failed of 14; leading conditional fix added, CI pending |
 | Reasoning | Relation inference, cross-book synthesis, deep review generation | Not implemented |
 | Reasoning | Multilingual NLI, router, local generation | Failed gates |
 | Production | Container security, historical secret review | Failed gates |
 | Production | Acceptance | Blocked; PR draft, no merge |
 
 Next: evaluate entity proposal coverage and precision; expand real-model matching to a held-out corpus before expanding inference; retain strict security gates, investigate recurrent Qdrant instability and resolve NLI/router/local generation blockers. Real authorized books and genuinely independent review remain required. No blanket exemptions, no history rewrite or production approval.
+
+## 0320ab6 acceptance and recovery
+19/19 completed, 12 passed, 7 failed. Python 3.12: 1150 passed, 1 failed, 1 skipped; long-form: 315 passed, 1 failed. One shared regression: a sentence beginning with Nếu was mistakenly parsed as an entity. Fix rejects leading Nếu/Khi (including whitespace and case variants), preserving existing assertions. Two additional regression cases. Quality gate and Qdrant passed. NLI, router, local generation, security and container still fail. Prioritize restoring standard CI and long-form before further reasoning changes; no gate relaxation, no merge.

@@ -19,7 +19,8 @@ def literal_proposal(text):
     if end and text[end - 1] == ".":
         end -= 1
     body = text[:end]
-    if "." in body or _COMPLEX.search(body):
+    if ("." in body or _COMPLEX.search(body)
+            or re.match(r"\s*(?:nếu|khi)\b", body, re.IGNORECASE)):
         return None
     predicates = list(_PREDICATE.finditer(body))
     if len(predicates) != 1:
