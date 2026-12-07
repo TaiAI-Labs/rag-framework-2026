@@ -5,7 +5,7 @@ Goal: source-grounded Vietnamese/multilingual retrieval, deep reading, book revi
 | Phase | Work | Status |
 |---|---|---|
 | Core | Recovery, transactional index, retrieval 2.0, real concurrent retrieval, mixed read/write, Knowledge Library 2.0 | Existing benchmark passes |
-| Core | Qdrant transport | 4/4 three consecutive runs; monitor after two failures |
+| Core | Qdrant transport | Latest 3/4; default retrieval ReadError; investigate both modes |
 | Core | Benchmark cache / selective executor | Continued acceptance |
 | Book | Hierarchical semantic, compression, verification, fidelity, quarantine, real-book suite | Existing CI evidence; real-book semantic acceptance incomplete |
 | Book | Multi-level summary, deep reading, critical review, multi-book, argument map, cross-book relations | Integrated tests pass |
@@ -13,10 +13,11 @@ Goal: source-grounded Vietnamese/multilingual retrieval, deep reading, book revi
 | Book | Entity attribute binding | 16/16 synthetic tests pass |
 | Book | Real-model semantic matching | BGE-M3 pilot passed: precision 1.0, recall 11/12; synthetic sources |
 | Book | Reviewed knowledge graph | 11/11 integrated tests pass |
-| Book | Graph persistence and retrieval Phase 1 | Targeted 90/90 PASS; integrated CI pending |
-| Reasoning | Automatic entity extraction | 0320ab6 regression: 1 failed of 14; leading conditional fix added, CI pending |
+| Book | Graph persistence and retrieval Phase 1 | 9/9 storage tests integrated; full source revalidation |
+| Reasoning | Automatic entity extraction | Leading conditional correction accepted; integrated suite green |
 | Reasoning | Relation inference, cross-book synthesis, deep review generation | Not implemented |
-| Reasoning | Multilingual NLI, router, local generation | Failed gates |
+| Reasoning | Multilingual NLI | Baseline 27/36; clause 31/36; reverse diagnostic pending |
+| Reasoning | Router, local generation | Failed gates |
 | Production | Container security, historical secret review | Failed gates |
 | Production | Acceptance | Blocked; PR draft, no merge |
 
@@ -27,3 +28,6 @@ Next: evaluate entity proposal coverage and precision; expand real-model matchin
 
 ## Graph persistence integration checkpoint
 Candidate 017a255, run 47755917147: lint and 90 combined tests passed, including nine storage tests. Seven dependency blobs identical on 0320ab6; intervening 57ec368 only changes entity extraction, its tests and plan. Preserve its leading conditional correction and new tests. Integrate only graph store source and tests into existing long-form workflow, no experimental push workflow. Snapshot reads rebuild and revalidate source/reviews; no incremental SQL index, acceleration, encryption or backup drill. Next P0: restore standard and long-form CI; then normalized incremental graph index with retrieval A/B, exact parity, rollback and restart tests. Independent real-book quality and five preexisting failed gates remain blockers. Keep Draft, no merge.
+
+## 8ef91c5 acceptance and NLI diagnostic
+19 completed, 13 passed, 6 failed. Python 3.12 1162 passed, 1 skipped, 16 subtests; long-form 327 passed. Graph snapshot and entity correction integrated. Qdrant default retrieval failed with Bad file descriptor; three other jobs passed. NLI full premise 27/36 (9 entailment, 11 neutral, 7 contradiction), 2 false entailments; clause candidate 31/36, 1 false entailment; conservative consensus 8 true acceptances, zero false, insufficient coverage. Add bounded reverse-pair diagnostic on same locked model, 36 extra pairs, 120s cooperative deadline, 18432 tokens; only decisive reverse contradiction vetoes forward acceptance. Four synthetic tests. Original gate and fixture unchanged. No model promotion or automatic reasoning; reverse veto cannot improve classification. Next P0: resolve NLI classification and Qdrant recurrence, security/container, router and local generation; graph indexing A/B remains planned. Keep draft, no merge.

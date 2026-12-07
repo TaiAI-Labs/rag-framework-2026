@@ -11,6 +11,7 @@ from src.core.local_model_assets import verify_locked_snapshot
 from src.core.nli_model_manifest import nli_manifest
 from src.core.nli_evidence_pilot import LABELS, calibration_margin, evaluate
 from src.core.nli_clause_diagnostic import compare_views, plan_clause_views
+from src.core.nli_reverse_diagnostic import compare_reverse_views
 
 MODEL = "MoritzLaurer/mDeBERTa-v3-base-mnli-xnli"
 REVISION = "704310ca0bb8eb15bca150fc1e11083cd423dd02"
@@ -105,6 +106,33 @@ def run(report):
                                        "production_approved": False}
     report["clause_diagnostic"].update(dispatched_pairs=extra_count, input_tokens=extra_tokens,
                                        elapsed_ms=(time.monotonic()-diagnostic_start)*1000)
+    reverse_scores = []
+    reverse_tokens = 0
+    reverse_start = time.monotonic()
+    try:
+        with torch.inference_mode():
+            for case in cases:
+                if time.monotonic() - reverse_start >= 120:
+                    raise TimeoutError("Reverse diagnostic deadline exceeded")
+                inputs = tokenizer(case["hypothesis"], case["premise"], return_tensors="pt",
+                                   truncation=False)
+                tokens = inputs["input_ids"].shape[-1]
+                if not 1 <= tokens <= 512 or reverse_tokens + tokens > 18432:
+                    raise ValueError("Reverse diagnostic token budget exceeded")
+                reverse_tokens += tokens
+                logits = model(**inputs, return_dict=True).logits
+                if tuple(logits.shape) != (1, 3):
+                    raise ValueError("Unexpected reverse logit shape")
+                reverse_scores.append(logits[0].float().tolist())
+                if time.monotonic() - reverse_start >= 120:
+                    raise TimeoutError("Reverse diagnostic deadline exceeded")
+        report["reverse_diagnostic"] = compare_reverse_views(cases, gate_predictions, reverse_scores)
+        report["reverse_diagnostic"]["complete"] = True
+    except (ValueError, TimeoutError) as exc:
+        report["reverse_diagnostic"] = {"complete": False, "error_type": type(exc).__name__,
+                                        "production_approved": False}
+    report["reverse_diagnostic"].update(scored_pairs=len(reverse_scores), input_tokens=reverse_tokens,
+                                        elapsed_ms=(time.monotonic()-reverse_start)*1000)
     report["peak_rss_bytes"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024
     report["complete"] = True
 
