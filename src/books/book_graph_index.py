@@ -66,11 +66,11 @@ class IndexedGraphSession:
         if edition is not None and not isinstance(edition, str):
             raise ValueError("Invalid edition filter")
         db = self._db
-        scope = "(? IS NULL OR n.work=?) AND (? IS NULL OR n.edition=?)"
         params = (work_id, work_id, edition, edition)
         seeds = [r[0] for r in db.execute(
             "SELECT n.id FROM hits h JOIN nodes n ON n.id=h.id "
-            "WHERE h.phrase=? AND " + scope + " ORDER BY n.id", (phrase, *params))]
+            "WHERE h.phrase=? AND (? IS NULL OR n.work=?) AND (? IS NULL OR n.edition=?) "
+            "ORDER BY n.id", (phrase, *params))]
         seen = set(seeds)
         ordered = list(seeds)
         frontier = seeds
@@ -78,9 +78,11 @@ class IndexedGraphSession:
             following = set()
             for node in frontier:
                 for row in db.execute(
-                    "SELECT n.id FROM edges e JOIN nodes n ON n.id=e.b WHERE e.a=? AND " + scope
-                    + " UNION SELECT n.id FROM edges e JOIN nodes n ON n.id=e.a WHERE e.b=? AND "
-                    + scope, (node, *params, node, *params)):
+                    "SELECT n.id FROM edges e JOIN nodes n ON n.id=e.b WHERE e.a=? "
+                    "AND (? IS NULL OR n.work=?) AND (? IS NULL OR n.edition=?) "
+                    "UNION SELECT n.id FROM edges e JOIN nodes n ON n.id=e.a WHERE e.b=? "
+                    "AND (? IS NULL OR n.work=?) AND (? IS NULL OR n.edition=?)",
+                    (node, *params, node, *params)):
                     following.add(row[0])
             frontier = sorted(following - seen)
             seen.update(frontier)
@@ -88,14 +90,16 @@ class IndexedGraphSession:
         selected = ordered[:limit]
         nodes = [json.loads(db.execute("SELECT payload FROM nodes WHERE id=?", (k,)).fetchone()[0])
                  for k in selected]
-        edges = []
-        if selected:
-            placeholders = ",".join("?" for _ in selected)
-            # Placeholder count derives solely from bounded result count.
-            query = ("SELECT payload FROM edges WHERE a IN (" + placeholders
-                     + ") AND b IN (" + placeholders + ") ORDER BY ordinal")
-            with closing(db.execute(query, (*selected, *selected))) as cursor:
-                edges = [json.loads(r[0]) for r in cursor]
+        # Each directed edge has one source; indexed probes avoid a full scan.
+        # Sort by the original ordinal to preserve exact baseline ordering.
+        selected_set = set(selected)
+        matched = []
+        for key in selected:
+            with closing(db.execute(
+                    "SELECT ordinal,b,payload FROM edges WHERE a=?", (key,))) as cursor:
+                matched.extend((ordinal, payload) for ordinal, target, payload in cursor
+                               if target in selected_set)
+        edges = [json.loads(payload) for _, payload in sorted(matched)]
         return {"audit_digest": self.digest, "nodes": nodes, "edges": edges,
                 "omitted_node_count": len(ordered) - len(selected),
                 "scope": "literal_concept_and_reviewed_edge_navigation",

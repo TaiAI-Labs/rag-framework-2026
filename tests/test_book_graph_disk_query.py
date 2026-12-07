@@ -60,3 +60,29 @@ def test_disk_projection_corruption_rejected(tmp_path):
         db.execute("DELETE FROM graph_hits WHERE slot=?", ("suite",))
     with pytest.raises(ValueError, match="stale or corrupt"):
         DiskGraphSession(store, "suite", *args)
+
+
+@pytest.mark.parametrize("filters", [
+    {"work_id": "' OR 1=1 --"},
+    {"edition": "v1' OR '1'='1"},
+    {"work_id": "fixture-1", "edition": "v1'; DROP TABLE graph_nodes; --"},
+    {"work_id": "", "edition": ""},
+])
+def test_literal_filters_do_not_change_query_scope(tmp_path, filters):
+    args = fixture()
+    store = PersistentGraphStore(tmp_path / "graph.db")
+    store.save("suite", *args)
+    store.save("other", *args)
+    options = dict(phrase="nguồn nước", depth=3, limit=128, **filters)
+    expected = store.retrieve("suite", *args, **options)
+    with DiskGraphSession(store, "suite", *args) as disk, store.open_session("suite", *args) as ram:
+        assert disk.retrieve(**options) == expected
+        assert ram.retrieve(**options) == expected
+        assert expected["nodes"] == []
+        assert expected["edges"] == []
+        assert disk.retrieve(phrase="nguồn nước") == ram.retrieve(phrase="nguồn nước")
+        with pytest.raises(ValueError, match="Unknown exact"):
+            disk.retrieve(phrase="' OR 1=1 --")
+        with pytest.raises(ValueError, match="Unknown exact"):
+            ram.retrieve(phrase="' OR 1=1 --")
+    assert store.load("other", *args)["audit_digest"] == store.load("suite", *args)["audit_digest"]
