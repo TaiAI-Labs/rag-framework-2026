@@ -1,0 +1,57 @@
+name: Graph static SQL matched performance
+on:
+  push:
+    branches: [experiments/graph-static-sql-matched-v1]
+permissions:
+  contents: read
+jobs:
+  matched:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      RAG_DISABLE_DOTENV: "1"
+      PYTHONHASHSEED: "0"
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]" "bandit==1.8.6"
+      - run: python -m pytest -q tests/test_book_graph_disk_query.py tests/test_book_graph_index.py tests/test_book_graph_crash_recovery.py tests/test_book_graph_persistent_index.py tests/test_book_graph_store.py tests/test_book_graph_sql_filters.py tests/test_nli_candidate_manifest.py
+      - name: Unchanged full static security gate
+        run: |
+          status=0
+          bandit -r src scripts -ll -ii -f json -o bandit.json || status=$?
+          python scripts/security_scan_summary.py bandit bandit.json
+          exit "$status"
+      - name: Matched alternating trials on one runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          git worktree add --detach "$RUNNER_TEMP/graph-baseline" db66a2e42dc06ca1e3c63b0c19f45e879d6e15e3
+          mkdir -p matched-reports
+          for round in 1 2 3; do
+            order="baseline candidate"
+            if [[ "$round" == 2 ]]; then order="candidate baseline"; fi
+            for arm in $order; do
+              root="$GITHUB_WORKSPACE"
+              if [[ "$arm" == baseline ]]; then root="$RUNNER_TEMP/graph-baseline"; fi
+              (cd "$root" && PYTHONPATH="$root" python -m scripts.benchmark_book_graph_scale) | tee "matched-reports/$arm-$round.jsonl"
+            done
+          done
+      - name: Summarize paired evidence
+        run: python -m scripts.compare_graph_static_trials matched-reports
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: graph-static-sql-matched
+          path: |
+            bandit.json
+            matched-reports/
+          if-no-files-found: warn
