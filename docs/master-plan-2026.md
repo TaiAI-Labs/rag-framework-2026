@@ -14,11 +14,11 @@ Goal: source-grounded Vietnamese/multilingual retrieval, deep reading, book revi
 | Book | Real-model semantic matching | BGE-M3 pilot passed: precision 1.0, recall 11/12; synthetic sources |
 | Book | Reviewed knowledge graph | 11/11 integrated tests pass |
 | Book | Graph persistence and retrieval Phase 1 | 9/9 storage tests integrated; full source revalidation |
-| Book | Graph index Phase 2A | Targeted 43/43, 240/240 parity; integrated CI pending |
-| Core | Sustained mixed read/write | 3/4; 100k/20 job ReadTimeout; investigate |
+| Book | Graph index Phase 2A | 7/7 integrated tests pass; earlier 240/240 parity |
+| Core | Sustained mixed read/write | 4/4 recovered; intermittent timeout unresolved |
 | Reasoning | Automatic entity extraction | Leading conditional correction accepted; integrated suite green |
 | Reasoning | Relation inference, cross-book synthesis, deep review generation | Not implemented |
-| Reasoning | Multilingual NLI | Baseline 27/36; clause 31/36; reverse diagnostic gate still failed |
+| Reasoning | Multilingual NLI | Baseline 27/36; clause 31/36; relevance 31/36, one false entailment; no promotion |
 | Reasoning | Router, local generation | Failed gates |
 | Production | Container security, historical secret review | Failed gates |
 | Production | Acceptance | Blocked; PR draft, no merge |
@@ -39,3 +39,6 @@ Candidate 017a255, run 47755917147: lint and 90 combined tests passed, including
 
 ## b3cbf14 acceptance and relevance diagnostic
 19 completed, 13 passed, 6 failed. Python 3.12 1166 passed, 1 skipped, 16 subtests; long-form 327 passed. NLI unit tests 14/14; reverse diagnostic 7 accepted true, 1 false, 3 vetoes (2 true and 1 false removed); reject as acceptance policy. Baseline 27/36, clause 31/36 unchanged. New deterministic lexical-overlap clause selection reuses observed logits, zero extra inference, retains full premise on ties or zero overlap. Five synthetic tests. Evaluation cases are exposed development data, not held-out evidence; no threshold tuning or baseline gate change. Qdrant transport 4/4; sustained mixed 3/4, 100k/20 ReadTimeout; no timeout or load change. P0: independently evaluate alternative NLI model on disjoint data, investigate transport recurrence, security/container, router/local generation. P1: normalized graph index and retrieval A/B. No production approval or merge.
+
+## b073b9e acceptance and persistent graph projection Phase 2B
+19 completed, 14 passed, 5 failed. Python 3.12 1178 passed, 1 skipped, 16 subtests; long-form 334 passed; NLI 19 unit tests passed. Relevance candidate 31/36, 9 true accepted and 1 false; no improvement over strongest clause. Reject promotion, next independent alternative model evaluation. Sustained 4/4 recovered and Qdrant passed; no causal resolution. Phase 2A 7 integrated tests passed. Add opt-in persistent normalized node/edge/hit projection, atomic incremental row diffs and snapshot CAS, exact source and projection revalidation on open; six tests pending. Existing in-memory session still rebuilt, no disk query speedup or large scale benchmark claimed. Private directory required; no encryption or production approval. Next: verify rollback with changed rows, larger retrieval A/B, alternate NLI model on disjoint data, router/local generation and security/container blockers. Keep draft, no merge.
