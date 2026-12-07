@@ -8,7 +8,7 @@ from time import perf_counter
 
 from src.core.local_model_assets import verify_locked_snapshot, verify_snapshot_manifest
 from src.core.nli_evidence_pilot import LABELS, evaluate
-from src.core.nli_model_manifest import nli_manifest
+from src.core.nli_model_manifest import candidate_manifest, nli_manifest
 
 BASE = Path("evals/nli_vi_pilot_v1")
 NEW = Path("evals/nli_vi_candidate_v2/pairs.jsonl")
@@ -28,16 +28,49 @@ def load_cases():
     return cases
 
 
+def verify_candidate_path(path, architecture):
+    """Bind approved snapshot identity and complete inventory before model load."""
+    path = Path(path).resolve(strict=True)
+    expected = {
+        "704310ca0bb8eb15bca150fc1e11083cd423dd02": "deberta-v2",
+        "6ebbd640507e968c1e03eec6f56edd2a79388f36": "xlm-roberta",
+        "08e97d4626c80790e50f75da74ed1fecfda644af": "deberta-v2",
+    }
+    if expected.get(path.name) != architecture or path.name not in expected:
+        raise ValueError("Unapproved NLI revision or architecture")
+    verify_locked_snapshot(path, path.name, candidate_manifest(path.name))
+    return path
+
+
 def score(path, cases, architecture):
+    path = verify_candidate_path(path, architecture)
     import torch
     from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
     start = perf_counter()
-    tokenizer = AutoTokenizer.from_pretrained(path, local_files_only=True,
-                                               trust_remote_code=False, use_fast=True)
-    model = AutoModelForSequenceClassification.from_pretrained(
-        path, local_files_only=True, trust_remote_code=False,
-        use_safetensors=True, torch_dtype=torch.float32).eval()
+    if path.name == "704310ca0bb8eb15bca150fc1e11083cd423dd02":
+        tokenizer = AutoTokenizer.from_pretrained(
+            str(path), revision="704310ca0bb8eb15bca150fc1e11083cd423dd02", local_files_only=True,
+            trust_remote_code=False, use_fast=True)
+        model = AutoModelForSequenceClassification.from_pretrained(
+            str(path), revision="704310ca0bb8eb15bca150fc1e11083cd423dd02", local_files_only=True,
+            trust_remote_code=False, use_safetensors=True, torch_dtype=torch.float32).eval()
+    elif path.name == "6ebbd640507e968c1e03eec6f56edd2a79388f36":
+        tokenizer = AutoTokenizer.from_pretrained(
+            str(path), revision="6ebbd640507e968c1e03eec6f56edd2a79388f36", local_files_only=True,
+            trust_remote_code=False, use_fast=True)
+        model = AutoModelForSequenceClassification.from_pretrained(
+            str(path), revision="6ebbd640507e968c1e03eec6f56edd2a79388f36", local_files_only=True,
+            trust_remote_code=False, use_safetensors=True, torch_dtype=torch.float32).eval()
+    elif path.name == "08e97d4626c80790e50f75da74ed1fecfda644af":
+        tokenizer = AutoTokenizer.from_pretrained(
+            str(path), revision="08e97d4626c80790e50f75da74ed1fecfda644af", local_files_only=True,
+            trust_remote_code=False, use_fast=True)
+        model = AutoModelForSequenceClassification.from_pretrained(
+            str(path), revision="08e97d4626c80790e50f75da74ed1fecfda644af", local_files_only=True,
+            trust_remote_code=False, use_safetensors=True, torch_dtype=torch.float32).eval()
+    else:
+        raise ValueError("Unapproved NLI revision")
     if model.config.model_type != architecture or model.config.num_labels != 3:
         raise ValueError("Unexpected candidate architecture")
     if tuple(model.config.id2label[i].casefold() for i in range(3)) != LABELS:

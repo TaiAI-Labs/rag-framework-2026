@@ -5,7 +5,7 @@ Goal: source-grounded Vietnamese/multilingual retrieval, deep reading, book revi
 | Phase | Work | Status |
 |---|---|---|
 | Core | Recovery, transactional index, retrieval 2.0, real concurrent retrieval, mixed read/write, Knowledge Library 2.0 | Existing benchmark passes |
-| Core | Qdrant transport | Latest workflow PASS on 6caf982; intermittent transport unresolved |
+| Core | Qdrant transport | Latest workflow PASS on 7dcf0f2; intermittent transport unresolved |
 | Core | Benchmark cache / selective executor | Continued acceptance |
 | Book | Hierarchical semantic, compression, verification, fidelity, quarantine, real-book suite | Existing CI evidence; real-book semantic acceptance incomplete |
 | Book | Multi-level summary, deep reading, critical review, multi-book, argument map, cross-book relations | Integrated tests pass |
@@ -19,15 +19,16 @@ Goal: source-grounded Vietnamese/multilingual retrieval, deep reading, book revi
 | Book | Disk graph query Phase 2C | 4/4 integrated tests pass |
 | Book | Graph crash recovery | 4/4 integrated tests pass |
 | Book | Graph scale | 64/256 nodes benchmark integrated and workflow passes |
-| Core | Sustained mixed read/write | Workflow PASS on 6caf982; intermittent timeout unresolved |
+| Core | Sustained mixed read/write | Workflow PASS on 7dcf0f2; intermittent timeout unresolved |
 | Book | Budget-aware extractive selection | 5/5 integrated tests pass; quality evaluation pending |
 | Reasoning | Automatic entity extraction | Leading conditional correction accepted; integrated suite green |
 | Reasoning | Relation inference, cross-book synthesis, deep review generation | Not implemented |
 | Reasoning | Multilingual NLI | Baseline 27/36; clause 31/36; relevance 31/36, one false entailment; MiniLM rejected: 16/36, 9 false entailments on V2 |
 | Reasoning | Router | 50/64; balanced 4/16; numeric location regression accepted, no quality gain |
 | Reasoning | Local generation | Failed gate |
-| Reasoning | Alternative NLI 2mil7 | Pinned candidate benchmark on V3 plus V2 regression pending |
-| Production | Container security, historical secret review | Failed gates |
+| Reasoning | Alternative NLI 2mil7 | V3 31/36, 3 false accepts; V2 27/36, 1 false accept; rejected for production |
+| Production | Static analysis | 3 B615 findings on 7dcf0f2; literal pinned loaders and offline inventories implemented, CI pending |
+| Production | Container security, historical secret review | Failed gates; seven historical Gitleaks findings, working tree clean |
 | Production | Acceptance | Blocked; PR draft, no merge |
 
 Next: evaluate entity proposal coverage and precision; expand real-model matching to a held-out corpus before expanding inference; retain strict security gates, investigate recurrent Qdrant instability and resolve NLI/router/local generation blockers. Real authorized books and genuinely independent review remain required. No blanket exemptions, no history rewrite or production approval.
@@ -72,3 +73,6 @@ Candidate fixture preflight correction: replace two domains that overlapped the 
 
 ## 6caf982 acceptance and multilingual NLI candidate V3
 19 completed, 14 passed, 5 failed. Standard Python 3.12 1205 passed, 1 skipped, 16 subtests; long-form 353 passed. Router remains 25/32 regression, 13/16 holdout, 12/16 attribute; balanced 4/16, zero wrong successful answers, 20/20 negatives. Exact numeric occurrence correction passed CI, but typed shadow recovered zero on all three; do not tune on exposed sets or promote. Evaluate mDeBERTa-v3-base-xnli-multilingual-nli-2mil7 (MIT; same architecture, alternate multilingual training, not proven stronger), pinned revision 08e97d4626c80790e50f75da74ed1fecfda644af, published safetensors SHA256 7c8e29f1115986d032e92b0fbaa0bdef1062a46f658b08705f237c05014a8541, all seven allowed assets checked against pinned upstream metadata. V3 36 authored examples, 12 topics, exact disjointness from V1, calibration and V2 checked before inference; compare frozen baseline and candidate, require unchanged strict gate on V3 and exposed V2 regression. Replace recurring rejected MiniLM step, retain historical script/evidence and original NLI gate. Five split tests; no new workflow or default model. New authored data is not independent human review. P0: NLI, balanced evidence selection, local generation, security/container; transport intermittent root cause remains. No merge, no gate relaxation.
+
+## 7dcf0f2 acceptance and NLI model supply-chain hardening
+19 completed, 14 passed, 5 failed. Standard Python 3.12 1210 passed, 1 skipped, 16 subtests; long-form 353 passed. NLI 2mil7 V3: 31/36 (11 entailment, 12 neutral, 8 contradiction), true accepted 11, false accepted 3; baseline 27/36, true accepted 9, false accepted 4. V2 regression 27/36, true accepted 5, false accepted 1. Both strict gates fail; retain research candidate only. Security run 47847413835: static analysis three B615 (two local load calls without explicit revision, one dynamic snapshot revision); seven history Gitleaks findings, current files clean; pip-audit clean in docker-security, image/rootfs Trivy fail, prompt regression passes. Container base alternative still fails. Lock six MiniLM and seven 2mil7 public asset inventories from verified CI artifacts/logs (47793166088, 47847413668); validate exact revision, architecture and entire offline manifest at candidate loader boundary before any model import/load; literal pinned revision per supported model and candidate download. Six tests (three revision cases, unknown, architecture, verification error) in current workflow. No scanner suppression or exceptions, no quality gate changes. Public hashes may be flagged by historical secret scanning; do not claim clearance until checked. Trust verified CI inventory and private cache; no signatures or concurrent mutation protection. P0 next: static analysis acceptance, independent human-reviewed NLI set and genuinely new model/evidence approach, Router, local generation, security/container; no history rewrite, no merge.

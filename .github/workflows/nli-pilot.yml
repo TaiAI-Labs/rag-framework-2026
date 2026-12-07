@@ -16,6 +16,7 @@ on:
       - "scripts/benchmark_nli_candidate.py"
       - "scripts/benchmark_nli_candidate_v3.py"
       - "tests/test_nli_candidate_v3.py"
+      - "tests/test_nli_candidate_manifest.py"
       - "evals/nli_vi_candidate_v3/**"
       - "evals/nli_vi_candidate_v2/**"
       - "tests/test_nli_evidence_pilot.py"
@@ -51,7 +52,7 @@ jobs:
           python-version: "3.12"
       - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
       - run: pip install -e ".[dev,local-models,qdrant]" "transformers>=4.45,<5"
-      - run: python -m pytest -v tests/test_nli_evidence_pilot.py tests/test_nli_clause_diagnostic.py tests/test_nli_reverse_diagnostic.py tests/test_nli_relevance_diagnostic.py tests/test_nli_candidate_v3.py
+      - run: python -m pytest -v tests/test_nli_evidence_pilot.py tests/test_nli_clause_diagnostic.py tests/test_nli_reverse_diagnostic.py tests/test_nli_relevance_diagnostic.py tests/test_nli_candidate_v3.py tests/test_nli_candidate_manifest.py
       - run: python -m scripts.benchmark_nli_pilot --out nli-pilot.json
         env:
           HF_HOME: ${{ runner.temp }}/nli-hf
