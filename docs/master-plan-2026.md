@@ -5,7 +5,7 @@ Goal: source-grounded Vietnamese/multilingual retrieval, deep reading, book revi
 | Phase | Work | Status |
 |---|---|---|
 | Core | Recovery, transactional index, retrieval 2.0, real concurrent retrieval, mixed read/write, Knowledge Library 2.0 | Existing benchmark passes |
-| Core | Qdrant transport | 4/4 three consecutive runs; monitor after two failures |
+| Core | Qdrant transport | 3/4 on 8ef91c5; default retrieval Bad file descriptor; recurrent failure unresolved |
 | Core | Benchmark cache / selective executor | Continued acceptance |
 | Book | Hierarchical semantic, compression, verification, fidelity, quarantine, real-book suite | Existing CI evidence; real-book semantic acceptance incomplete |
 | Book | Multi-level summary, deep reading, critical review, multi-book, argument map, cross-book relations | Integrated tests pass |
@@ -13,8 +13,8 @@ Goal: source-grounded Vietnamese/multilingual retrieval, deep reading, book revi
 | Book | Entity attribute binding | 16/16 synthetic tests pass |
 | Book | Real-model semantic matching | BGE-M3 pilot passed: precision 1.0, recall 11/12; synthetic sources |
 | Book | Reviewed knowledge graph | 11/11 integrated tests pass |
-| Book | Graph persistence and retrieval Phase 1 | Targeted 90/90 PASS; integrated CI pending |
-| Reasoning | Automatic entity extraction | 0320ab6 regression: 1 failed of 14; leading conditional fix added, CI pending |
+| Book | Graph persistence and retrieval Phase 1 | Integrated 9/9 PASS on 8ef91c5 |
+| Reasoning | Automatic entity extraction | Leading conditional regression fixed; integrated CI PASS |
 | Reasoning | Relation inference, cross-book synthesis, deep review generation | Not implemented |
 | Reasoning | Multilingual NLI, router, local generation | Failed gates |
 | Production | Container security, historical secret review | Failed gates |
@@ -27,3 +27,6 @@ Next: evaluate entity proposal coverage and precision; expand real-model matchin
 
 ## Graph persistence integration checkpoint
 Candidate 017a255, run 47755917147: lint and 90 combined tests passed, including nine storage tests. Seven dependency blobs identical on 0320ab6; intervening 57ec368 only changes entity extraction, its tests and plan. Preserve its leading conditional correction and new tests. Integrate only graph store source and tests into existing long-form workflow, no experimental push workflow. Snapshot reads rebuild and revalidate source/reviews; no incremental SQL index, acceleration, encryption or backup drill. Next P0: restore standard and long-form CI; then normalized incremental graph index with retrieval A/B, exact parity, rollback and restart tests. Independent real-book quality and five preexisting failed gates remain blockers. Keep Draft, no merge.
+
+## 8ef91c5 acceptance and Phase 2A candidate
+13/19 passed, 6 failed; Python 3.12 1162 passed/1 skipped, long-form 327 passed including nine persistence tests. Qdrant transport 3/4, default retrieval httpcore/httpx ReadError Bad file descriptor; no-keepalive retrieval and both sustained modes passed. Do not change transport defaults based on one run. P0 recurrent transport diagnosis remains open alongside five previous failed gates. Phase 2A adds opt-in point-in-time in-memory normalized SQL graph projection with indexed adjacency and exact phrase hits; one full source/review validation at session construction, repeated bounded queries, exact parity tests, separate setup and query timings. Seven new test cases and 240-query synthetic A/B, pending targeted CI. Session is not live and must reopen after source/review change; no incremental persistent SQL writes or acceleration claim yet. Phase 2B persistent incremental index, transactional parity, crash recovery and larger workloads remain pending. Independent real-book labels, NLI/router/local generation/security remain blockers. No default promotion, paid API or merge.

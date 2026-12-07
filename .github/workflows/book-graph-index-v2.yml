@@ -1,0 +1,21 @@
+name: Book graph index targeted checks
+on:
+  push:
+    branches: [experiments/book-graph-index-v2]
+permissions:
+  contents: read
+jobs:
+  graph-index:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: ruff check src/books/book_graph_index.py tests/test_book_graph_index.py scripts/benchmark_book_graph_index.py
+      - run: python -m pytest -v tests/test_book_graph_index.py tests/test_book_graph_store.py tests/test_book_knowledge_graph.py tests/test_book_automatic_entity_extraction.py
+      - run: python -m scripts.benchmark_book_graph_index
