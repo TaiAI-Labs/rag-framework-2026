@@ -5,7 +5,7 @@ Goal: source-grounded Vietnamese/multilingual retrieval, deep reading, book revi
 | Phase | Work | Status |
 |---|---|---|
 | Core | Recovery, transactional index, retrieval 2.0, real concurrent retrieval, mixed read/write, Knowledge Library 2.0 | Existing benchmark passes |
-| Core | Qdrant transport | Latest 4/4 on a033e46; intermittent transport unresolved |
+| Core | Qdrant transport | Latest workflow PASS on 0768f9e; intermittent transport unresolved |
 | Core | Benchmark cache / selective executor | Continued acceptance |
 | Book | Hierarchical semantic, compression, verification, fidelity, quarantine, real-book suite | Existing CI evidence; real-book semantic acceptance incomplete |
 | Book | Multi-level summary, deep reading, critical review, multi-book, argument map, cross-book relations | Integrated tests pass |
@@ -17,12 +17,12 @@ Goal: source-grounded Vietnamese/multilingual retrieval, deep reading, book revi
 | Book | Graph index Phase 2A | 7/7 integrated tests pass; earlier 240/240 parity |
 | Book | Persistent graph projection Phase 2B | 6/6 integrated tests pass |
 | Book | Disk graph query Phase 2C | 4/4 integrated tests pass |
-| Book | Graph crash recovery | Targeted 4/4 PASS, integration pending |
-| Book | Graph scale | 64/256 nodes, 1240/1240 RAM/disk exact parity; integration pending |
-| Core | Sustained mixed read/write | 4/4 recovered; intermittent timeout unresolved |
+| Book | Graph crash recovery | 4/4 integrated tests pass |
+| Book | Graph scale | 64/256 nodes benchmark integrated and workflow passes |
+| Core | Sustained mixed read/write | 3/4 on 0768f9e; 100k/20 ReadTimeout |
 | Reasoning | Automatic entity extraction | Leading conditional correction accepted; integrated suite green |
 | Reasoning | Relation inference, cross-book synthesis, deep review generation | Not implemented |
-| Reasoning | Multilingual NLI | Baseline 27/36; clause 31/36; relevance 31/36, one false entailment; alternative MiniLM evaluation pending |
+| Reasoning | Multilingual NLI | Baseline 27/36; clause 31/36; relevance 31/36, one false entailment; MiniLM rejected: 16/36, 9 false entailments on V2 |
 | Reasoning | Router, local generation | Failed gates |
 | Production | Container security, historical secret review | Failed gates |
 | Production | Acceptance | Blocked; PR draft, no merge |
@@ -60,3 +60,6 @@ Candidate 017a255, run 47755917147: lint and 90 combined tests passed, including
 19 completed, 14 passed, 5 failed. Standard Python 3.12 1188 passed/1 skipped; long-form 344 passed. Matched disk/RAM 1440 queries, zero mismatch, writer blocked, reader unchanged, rollback verified, write after close true. RAM mean setup 3.220 ms, query total 7.906 ms per round; disk mean setup 2.867 ms, query total 7.963 ms; synthetic four-node graph only, no production speed winner. Add isolated MiniLM L6 candidate (MIT, XLM-R, pinned revision 6ebbd64, independently published weights SHA256, pinned-revision repository metadata validated for other allowed assets). Compare same baseline and candidate on 36 new authored pairs across 12 domains, exact split disjointness, same per-label/false entailment gates. Not independently reviewed or representative; candidate asset lock inventory captured for future offline pinning, not production approval. Existing failing baseline step and gate unchanged; candidate step runs even if baseline quality fails. Local generation six modes still fail (86 unit tests pass), router/security/container remain P0. Keep draft; no merge.
 
 Candidate fixture preflight correction: replace two domains that overlapped the calibration split with new authored ceramics-workshop and printing-press triplets. Exact id/domain/premise/hypothesis disjointness checked across all 36 new rows against both prior files before final integration. No claim of independently human-reviewed data. Preserve graph scale/recovery changes.
+
+## 0768f9e acceptance and budget-aware extractive candidate
+19 completed, 13 passed, 6 failed. Standard Python 3.12 1192 passed, 1 skipped, 16 subtests; long-form 348 passed, four recovery tests integrated and graph scale workflow passed. NLI V2 completed: baseline 25/36, 7 true accepts, 2 false; MiniLM 16/36, 6 true accepts, 9 false (contradiction 1/12). Reject MiniLM; no promotion or relabeling. Sustained 100k/20 failed ReadTimeout, other three passed. Add opt-in budget-aware lexical selection: bounded enumeration of safe exact excerpts (max 696 combinations), prefer original lexical shortlist coverage, enforce serialized output budget, never truncate evidence or restore quarantined material. Five synthetic tests in existing long-form CI. This is separate extractive candidate, not model generation recovery or automatic fallback. Original local-generation gate remains failed, benign heading still requires review. P0: independent NLI evaluation with stronger candidate, local generation quality, router, security/container, sustained transport diagnosis. P1: evaluate excerpt quality with independent sources and actual tokenizer; no production approval, no merge.
