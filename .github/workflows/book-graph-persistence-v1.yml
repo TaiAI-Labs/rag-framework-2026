@@ -1,0 +1,20 @@
+name: Book graph persistence targeted checks
+on:
+  push:
+    branches: [experiments/book-graph-persistence-v1]
+permissions:
+  contents: read
+jobs:
+  graph-store:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: ruff check src/books/book_graph_store.py tests/test_book_graph_store.py
+      - run: python -m pytest -v tests/test_book_graph_store.py tests/test_book_knowledge_graph.py tests/test_book_argument_map.py tests/test_book_cross_book_review.py tests/test_book_cross_book_relations.py tests/test_book_cross_book_semantic_matching.py tests/test_book_entity_attribute_binding.py
