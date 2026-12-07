@@ -5,7 +5,7 @@ Goal: source-grounded Vietnamese/multilingual retrieval, deep reading, book revi
 | Phase | Work | Status |
 |---|---|---|
 | Core | Recovery, transactional index, retrieval 2.0, real concurrent retrieval, mixed read/write, Knowledge Library 2.0 | Existing benchmark passes |
-| Core | Qdrant transport | Latest workflow PASS on 5aee6b9; intermittent transport unresolved |
+| Core | Qdrant transport | Latest workflow PASS on 6caf982; intermittent transport unresolved |
 | Core | Benchmark cache / selective executor | Continued acceptance |
 | Book | Hierarchical semantic, compression, verification, fidelity, quarantine, real-book suite | Existing CI evidence; real-book semantic acceptance incomplete |
 | Book | Multi-level summary, deep reading, critical review, multi-book, argument map, cross-book relations | Integrated tests pass |
@@ -19,11 +19,13 @@ Goal: source-grounded Vietnamese/multilingual retrieval, deep reading, book revi
 | Book | Disk graph query Phase 2C | 4/4 integrated tests pass |
 | Book | Graph crash recovery | 4/4 integrated tests pass |
 | Book | Graph scale | 64/256 nodes benchmark integrated and workflow passes |
-| Core | Sustained mixed read/write | Workflow recovered on 5aee6b9; intermittent timeout unresolved |
+| Core | Sustained mixed read/write | Workflow PASS on 6caf982; intermittent timeout unresolved |
 | Book | Budget-aware extractive selection | 5/5 integrated tests pass; quality evaluation pending |
 | Reasoning | Automatic entity extraction | Leading conditional correction accepted; integrated suite green |
 | Reasoning | Relation inference, cross-book synthesis, deep review generation | Not implemented |
 | Reasoning | Multilingual NLI | Baseline 27/36; clause 31/36; relevance 31/36, one false entailment; MiniLM rejected: 16/36, 9 false entailments on V2 |
+| Reasoning | Typed evidence location | Eight new regression cases PASS; integrated runtime 141 PASS; shadow only |
+| Production | Static security recovery | B615 cleared in candidate; six B608 remain; static SQL candidate pending |
 | Reasoning | Router, local generation | Failed gates |
 | Production | Container security, historical secret review | Failed gates |
 | Production | Acceptance | Blocked; PR draft, no merge |
@@ -67,3 +69,6 @@ Candidate fixture preflight correction: replace two domains that overlapped the 
 
 ## 5aee6b9 acceptance and typed evidence location correction
 19 completed, 14 passed, 5 failed. Python 3.12 1197 passed, 1 skipped, 16 subtests; long-form 353 passed, including 5 budget-aware selection tests. Sustained and Qdrant workflows pass; intermittent transport root cause unresolved. Router 18/21 jobs pass, all 12 real shards complete; regression 25/32 (balanced 2/8), holdout 13/16 (balanced 1/4), attribute 12/16 (balanced 1/4); negatives 20/20 and zero wrong successful answers. Failure attribution: 7 consensus disagreements, 7 selection/answerability gaps, no retrieval gap in failed positives. Fix concrete typed shadow verifier defect: equal numbers in different unit contexts could be bound to the wrong occurrence; require unique exact reader text occurrence and a single numeric match at identical source offsets, reject ambiguous repeated spans and partial numbers. Eight regression cases. Existing calibration procedure, thresholds, main consensus decoder, access/budget policy and gates unchanged; typed candidate remains shadow-only. This is a correctness fix, not a demonstrated quality gain. Next: inspect recalibrated results, independent stronger NLI and local generation evaluation, security/container remediation; no merge or production approval.
+
+## 6caf982 acceptance and static security recovery V2
+19 complete, 14 passed, 5 failed. Python 3.12 1205 passed/1 skipped/16 subtests; long-form 353 passed. Typed evidence location eight cases pass, integrated runtime 141 tests pass; all three router quality aggregates fail. NLI asset candidate 3876838 run 47821014057: lint and 16 tests pass; B615 findings absent, full scan fails on six B608 findings. Existing graph SQL used constant fragments and bound parameters, not a demonstrated injection vulnerability. Preserve tested NLI lock and loader blobs; static SQL for RAM/disk, bind every filter, bounded edge scan in RAM (potential performance regression versus IN placeholders). Four malicious-looking filter cases compare RAM/disk/baseline and unchanged snapshot. Rerun scale A/B. No suppressions, exclusions, schema or gate changes, or model downloads. Targeted CI pending. Prior 100k/20 transport A/B both pass; no causal resolution. Historical secret scan and OS CVEs remain separate blockers. P0: full Bandit zero findings, graph parity/performance before integration, redacted historical audit, container remediation, independent NLI/book quality and generation. No merge.
