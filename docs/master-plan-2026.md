@@ -5,7 +5,7 @@ Goal: source-grounded Vietnamese/multilingual retrieval, deep reading, book revi
 | Phase | Work | Status |
 |---|---|---|
 | Core | Recovery, transactional index, retrieval 2.0, real concurrent retrieval, mixed read/write, Knowledge Library 2.0 | Existing benchmark passes |
-| Core | Qdrant transport | Latest 4/4 on b3cbf14; intermittent transport unresolved |
+| Core | Qdrant transport | PASS on f965c96; intermittent transport unresolved |
 | Core | Benchmark cache / selective executor | Continued acceptance |
 | Book | Hierarchical semantic, compression, verification, fidelity, quarantine, real-book suite | Existing CI evidence; real-book semantic acceptance incomplete |
 | Book | Multi-level summary, deep reading, critical review, multi-book, argument map, cross-book relations | Integrated tests pass |
@@ -16,6 +16,8 @@ Goal: source-grounded Vietnamese/multilingual retrieval, deep reading, book revi
 | Book | Graph persistence and retrieval Phase 1 | 9/9 storage tests integrated; full source revalidation |
 | Book | Graph index Phase 2A | 7/7 integrated tests pass; earlier 240/240 parity |
 | Core | Sustained mixed read/write | 4/4 recovered; intermittent timeout unresolved |
+| Book | Graph persistent index Phase 2B | Integrated implementation 6/6 PASS; distinct disk-query experiment 35/35 PASS, not integrated |
+| Book | Graph crash recovery | Four targeted regression cases added; CI pending |
 | Reasoning | Automatic entity extraction | Leading conditional correction accepted; integrated suite green |
 | Reasoning | Relation inference, cross-book synthesis, deep review generation | Not implemented |
 | Reasoning | Multilingual NLI | Baseline 27/36; clause 31/36; relevance 31/36, one false entailment; no promotion |
@@ -42,3 +44,6 @@ Candidate 017a255, run 47755917147: lint and 90 combined tests passed, including
 
 ## b073b9e acceptance and persistent graph projection Phase 2B
 19 completed, 14 passed, 5 failed. Python 3.12 1178 passed, 1 skipped, 16 subtests; long-form 334 passed; NLI 19 unit tests passed. Relevance candidate 31/36, 9 true accepted and 1 false; no improvement over strongest clause. Reject promotion, next independent alternative model evaluation. Sustained 4/4 recovered and Qdrant passed; no causal resolution. Phase 2A 7 integrated tests passed. Add opt-in persistent normalized node/edge/hit projection, atomic incremental row diffs and snapshot CAS, exact source and projection revalidation on open; six tests pending. Existing in-memory session still rebuilt, no disk query speedup or large scale benchmark claimed. Private directory required; no encryption or production approval. Next: verify rollback with changed rows, larger retrieval A/B, alternate NLI model on disjoint data, router/local generation and security/container blockers. Keep draft, no merge.
+
+## f965c96 acceptance and crash recovery candidate
+19/19 complete, 14 pass, 5 fail; Python 3.12 1184 passed/1 skipped, long-form 340 passed including six persistent projection tests. Both transport and sustained mixed passed, intermittent root cause unresolved. Separate experiment 00038eb run 47779832468: 35 tests, 240/240 parity; memory setup/query 3.614/7.464 ms, disk session 2.640/8.307 ms, no-op projection mutations zero. Distinct implementation from integrated f965c96: ordinal edge keys and open_session rebuilds in-memory index, versus stable edge ID and direct disk views on experiment. Do not import incompatible schema or claim disk-query performance for PR. Preserve integrated implementation. Add four tests on integrated API: subprocess os._exit before snapshot update after projection changes, after committed update, changed-row rollback, and trigger-enforced zero no-op projection writes. Verify exact old/new revision, other-slot isolation, SQLite integrity check, stale-source rejection and query parity. No power-loss or kill-during-fsync claim. Targeted GitHub-hosted CI pending. Next P0: verify crash drill and integrate tests; alternative NLI disjoint evaluation, router, local generation, container/history security, independent book quality. P1: larger graph benchmark and versioned schema migration before any direct disk index adoption. No default change, no merge.

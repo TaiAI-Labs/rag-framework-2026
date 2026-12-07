@@ -1,0 +1,20 @@
+name: Book graph crash recovery targeted checks
+on:
+  push:
+    branches: [experiments/book-graph-crash-recovery-v1]
+permissions:
+  contents: read
+jobs:
+  graph-recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: ruff check tests/test_book_graph_crash_recovery.py
+      - run: python -m pytest -v tests/test_book_graph_crash_recovery.py tests/test_book_graph_persistent_index.py tests/test_book_graph_index.py tests/test_book_graph_store.py tests/test_book_knowledge_graph.py
