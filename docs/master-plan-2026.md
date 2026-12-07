@@ -17,12 +17,12 @@ Goal: source-grounded Vietnamese/multilingual retrieval, deep reading, book revi
 | Book | Graph index Phase 2A | 7/7 integrated tests pass; earlier 240/240 parity |
 | Book | Persistent graph projection Phase 2B | 6/6 integrated tests pass |
 | Book | Disk graph query Phase 2C | 4/4 integrated tests pass |
-| Book | Graph crash recovery | 4/4 integrated tests pass |
-| Book | Graph scale | 64/256 nodes benchmark integrated and workflow passes |
-| Core | Sustained mixed read/write | 3/4 on 0768f9e; 100k/20 ReadTimeout |
+| Book | Graph crash recovery | Integrated recovery tests PASS |
+| Book | Graph scale | 64/256 nodes; integrated acceptance PASS |
+| Core | Sustained mixed read/write | 4/4 recovered on 5aee6b9; targeted 100k/20 both arms PASS, root cause unresolved |
 | Reasoning | Automatic entity extraction | Leading conditional correction accepted; integrated suite green |
 | Reasoning | Relation inference, cross-book synthesis, deep review generation | Not implemented |
-| Reasoning | Multilingual NLI | Baseline 27/36; clause 31/36; relevance 31/36, one false entailment; MiniLM rejected: 16/36, 9 false entailments on V2 |
+| Reasoning | Multilingual NLI | V2 mDeBERTa 25/36, 2 false accepts; MiniLM 16/36, 9 false accepts; both rejected |
 | Reasoning | Router, local generation | Failed gates |
 | Production | Container security, historical secret review | Failed gates |
 | Production | Acceptance | Blocked; PR draft, no merge |
@@ -63,3 +63,6 @@ Candidate fixture preflight correction: replace two domains that overlapped the 
 
 ## 0768f9e acceptance and budget-aware extractive candidate
 19 completed, 13 passed, 6 failed. Standard Python 3.12 1192 passed, 1 skipped, 16 subtests; long-form 348 passed, four recovery tests integrated and graph scale workflow passed. NLI V2 completed: baseline 25/36, 7 true accepts, 2 false; MiniLM 16/36, 6 true accepts, 9 false (contradiction 1/12). Reject MiniLM; no promotion or relabeling. Sustained 100k/20 failed ReadTimeout, other three passed. Add opt-in budget-aware lexical selection: bounded enumeration of safe exact excerpts (max 696 combinations), prefer original lexical shortlist coverage, enforce serialized output budget, never truncate evidence or restore quarantined material. Five synthetic tests in existing long-form CI. This is separate extractive candidate, not model generation recovery or automatic fallback. Original local-generation gate remains failed, benign heading still requires review. P0: independent NLI evaluation with stronger candidate, local generation quality, router, security/container, sustained transport diagnosis. P1: evaluate excerpt quality with independent sources and actual tokenizer; no production approval, no merge.
+
+## 5aee6b9 acceptance and NLI asset lock static regression
+19 completed, 14 passed, 5 failed. Python 3.12 1197 passed/1 skipped/16 subtests; long-form 353 passed including five budget-aware lexical selection tests. Targeted 100k/20 run 47814952112: both arms pass, each legacy/guarded 100 reads/15 upserts/5 deletes. Default legacy/guarded wall 263.052/67.350s; no-keepalive 337.520/70.505s; read p95 default 13737.283/3862.266ms vs no-keepalive 18158.639/4618.660ms. Separate hosted runners; no causal inference or transport promotion. Keep default; intermittent root cause open. Security static regression: two B615 medium/high findings in candidate tokenizer/model load despite local files only and verified path. Add explicit pinned revisions, reject revision/architecture mismatch, freeze six observed MiniLM assets by SHA256 using existing verifier; no trust_remote_code, no pickle, no quality threshold change. Four mocked contract cases, unchanged full Bandit gate, targeted CI without model downloads. Historical Gitleaks 7 findings, current files 0; no waiver or history rewrite; provider revocation not verified. Docker HIGH/CRITICAL and base candidate still fail; no promotion. NLI quality still fails, router final aggregates fail, six local generation modes fail. Next P0: static regression acceptance and integration; audit historical findings with redacted evidence, container remediation, independent NLI/book reviews, router and generation quality. P1 budget-aware lexical selection real tokenizer and independent source acceptance. No merge.
