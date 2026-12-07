@@ -13,6 +13,7 @@ Goal: source-grounded Vietnamese/multilingual retrieval, deep reading, book revi
 | Book | Entity attribute binding | 16/16 synthetic tests pass |
 | Book | Real-model semantic matching | BGE-M3 pilot passed: precision 1.0, recall 11/12; synthetic sources |
 | Book | Reviewed knowledge graph | 11/11 integrated tests pass |
+| Book | Graph persistence and retrieval Phase 1 | Targeted 90/90 PASS; integrated CI pending |
 | Reasoning | Automatic entity extraction | 0320ab6 regression: 1 failed of 14; leading conditional fix added, CI pending |
 | Reasoning | Relation inference, cross-book synthesis, deep review generation | Not implemented |
 | Reasoning | Multilingual NLI, router, local generation | Failed gates |
@@ -23,3 +24,6 @@ Next: evaluate entity proposal coverage and precision; expand real-model matchin
 
 ## 0320ab6 acceptance and recovery
 19/19 completed, 12 passed, 7 failed. Python 3.12: 1150 passed, 1 failed, 1 skipped; long-form: 315 passed, 1 failed. One shared regression: a sentence beginning with Nếu was mistakenly parsed as an entity. Fix rejects leading Nếu/Khi (including whitespace and case variants), preserving existing assertions. Two additional regression cases. Quality gate and Qdrant passed. NLI, router, local generation, security and container still fail. Prioritize restoring standard CI and long-form before further reasoning changes; no gate relaxation, no merge.
+
+## Graph persistence integration checkpoint
+Candidate 017a255, run 47755917147: lint and 90 combined tests passed, including nine storage tests. Seven dependency blobs identical on 0320ab6; intervening 57ec368 only changes entity extraction, its tests and plan. Preserve its leading conditional correction and new tests. Integrate only graph store source and tests into existing long-form workflow, no experimental push workflow. Snapshot reads rebuild and revalidate source/reviews; no incremental SQL index, acceleration, encryption or backup drill. Next P0: restore standard and long-form CI; then normalized incremental graph index with retrieval A/B, exact parity, rollback and restart tests. Independent real-book quality and five preexisting failed gates remain blockers. Keep Draft, no merge.
