@@ -12,6 +12,7 @@ from src.core.nli_model_manifest import nli_manifest
 from src.core.nli_evidence_pilot import LABELS, calibration_margin, evaluate
 from src.core.nli_clause_diagnostic import compare_views, plan_clause_views
 from src.core.nli_reverse_diagnostic import compare_reverse_views
+from src.core.nli_relevance_diagnostic import compare_relevance_views
 
 MODEL = "MoritzLaurer/mDeBERTa-v3-base-mnli-xnli"
 REVISION = "704310ca0bb8eb15bca150fc1e11083cd423dd02"
@@ -106,6 +107,11 @@ def run(report):
                                        "production_approved": False}
     report["clause_diagnostic"].update(dispatched_pairs=extra_count, input_tokens=extra_tokens,
                                        elapsed_ms=(time.monotonic()-diagnostic_start)*1000)
+    if report["clause_diagnostic"]["complete"]:
+        report["relevance_diagnostic"] = compare_relevance_views(
+            cases, gate_predictions, clause_scores)
+    else:
+        report["relevance_diagnostic"] = {"complete": False, "production_approved": False}
     reverse_scores = []
     reverse_tokens = 0
     reverse_start = time.monotonic()
