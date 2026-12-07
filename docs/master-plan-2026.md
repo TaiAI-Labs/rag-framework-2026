@@ -5,7 +5,7 @@ Goal: source-grounded Vietnamese/multilingual retrieval, deep reading, book revi
 | Phase | Work | Status |
 |---|---|---|
 | Core | Recovery, transactional index, retrieval 2.0, real concurrent retrieval, mixed read/write, Knowledge Library 2.0 | Existing benchmark passes |
-| Core | Qdrant transport | Latest 4/4 on a033e46; intermittent transport unresolved |
+| Core | Qdrant transport | 4/4 on 0768f9e; exact 100k/20 workload still fails intermittently |
 | Core | Benchmark cache / selective executor | Continued acceptance |
 | Book | Hierarchical semantic, compression, verification, fidelity, quarantine, real-book suite | Existing CI evidence; real-book semantic acceptance incomplete |
 | Book | Multi-level summary, deep reading, critical review, multi-book, argument map, cross-book relations | Integrated tests pass |
@@ -17,12 +17,12 @@ Goal: source-grounded Vietnamese/multilingual retrieval, deep reading, book revi
 | Book | Graph index Phase 2A | 7/7 integrated tests pass; earlier 240/240 parity |
 | Book | Persistent graph projection Phase 2B | 6/6 integrated tests pass |
 | Book | Disk graph query Phase 2C | 4/4 integrated tests pass |
-| Book | Graph crash recovery | Targeted 4/4 PASS, integration pending |
-| Book | Graph scale | 64/256 nodes, 1240/1240 RAM/disk exact parity; integration pending |
-| Core | Sustained mixed read/write | 4/4 recovered; intermittent timeout unresolved |
+| Book | Graph crash recovery | Integrated 4/4 PASS on 0768f9e |
+| Book | Graph scale | 64/256 nodes, 1240/1240 targeted parity; integrated long-form workflow PASS |
+| Core | Sustained mixed read/write | 3/4 on 0768f9e; 100k/20 legacy read timeout; targeted A/B pending |
 | Reasoning | Automatic entity extraction | Leading conditional correction accepted; integrated suite green |
 | Reasoning | Relation inference, cross-book synthesis, deep review generation | Not implemented |
-| Reasoning | Multilingual NLI | Baseline 27/36; clause 31/36; relevance 31/36, one false entailment; alternative MiniLM evaluation pending |
+| Reasoning | Multilingual NLI | Baseline 27/36; clause 31/36; relevance 31/36, one false entailment; V2 authored split: mDeBERTa 25/36, 2 false acceptances; MiniLM 16/36, 9 false acceptances; reject MiniLM |
 | Reasoning | Router, local generation | Failed gates |
 | Production | Container security, historical secret review | Failed gates |
 | Production | Acceptance | Blocked; PR draft, no merge |
@@ -60,3 +60,6 @@ Candidate 017a255, run 47755917147: lint and 90 combined tests passed, including
 19 completed, 14 passed, 5 failed. Standard Python 3.12 1188 passed/1 skipped; long-form 344 passed. Matched disk/RAM 1440 queries, zero mismatch, writer blocked, reader unchanged, rollback verified, write after close true. RAM mean setup 3.220 ms, query total 7.906 ms per round; disk mean setup 2.867 ms, query total 7.963 ms; synthetic four-node graph only, no production speed winner. Add isolated MiniLM L6 candidate (MIT, XLM-R, pinned revision 6ebbd64, independently published weights SHA256, pinned-revision repository metadata validated for other allowed assets). Compare same baseline and candidate on 36 new authored pairs across 12 domains, exact split disjointness, same per-label/false entailment gates. Not independently reviewed or representative; candidate asset lock inventory captured for future offline pinning, not production approval. Existing failing baseline step and gate unchanged; candidate step runs even if baseline quality fails. Local generation six modes still fail (86 unit tests pass), router/security/container remain P0. Keep draft; no merge.
 
 Candidate fixture preflight correction: replace two domains that overlapped the calibration split with new authored ceramics-workshop and printing-press triplets. Exact id/domain/premise/hypothesis disjointness checked across all 36 new rows against both prior files before final integration. No claim of independently human-reviewed data. Preserve graph scale/recovery changes.
+
+## 0768f9e acceptance and targeted sustained transport reproduction
+19/19 completed, 13 passed, 6 failed. Python 3.12 1192 passed/1 skipped/16 subtests; long-form 348 passed, integrated graph recovery and scale workflow green. New authored NLI V2 split: mDeBERTa 25/36, two false acceptances; MiniLM 16/36, nine false acceptances, contradiction 1/12 correct; reject MiniLM, no threshold tuning on exposed data. Neither model accepted. Independent human review still required. Router intent/domain/model/budget/retrieval/runtime and 12 generation shards completed successfully; all three final quality aggregates failed. Sustained 100k/20 failed in legacy mixed workload query_points with httpx.ReadTimeout, eight recorded reader failures around 5.87–5.97s, read lock hold p95 5947.95ms, write lock hold p95 12187.60ms, collection green and indexed vectors 80064 at diagnostic probe. These are observations, not causal proof. 20 is readers per cycle, 8 workers, 5 cycles. Existing transport A/B only reproduces sustained 100k/80; add isolated exact 100k/20 default vs no_keepalive on two GitHub-hosted jobs, same command and pinned Qdrant image, no retries, no changed request deadlines, preserve integrity gates. Advisory bounded vmstat and pre/post service metrics (after cleanup, not a live per-request trace), separate artifact per arm. Sampling may perturb timing; one matched pair cannot establish stability. Next P0: interpret reproduction, address remaining router/local generation/security/container and genuinely independent quality review; assess new NLI candidates only on new reviewed sources. No default promotion, no merge.
