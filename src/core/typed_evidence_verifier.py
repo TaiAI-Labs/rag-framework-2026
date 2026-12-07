@@ -64,11 +64,19 @@ def span_has_value(kind, sentence, span):
     text, answer = normalized(sentence), normalized(span)
     if answer not in text:
         return False
-    # A numeric mention in the actual reader span must match a typed
-    # value in the sentence. Do not infer missing values from other sentences.
-    numbers = set(re.findall(NUMBER, answer))
-    typed = set(re.findall("(" + NUMBER + r")\s*(?:" + UNITS[kind] + r")(?!\w)", text))
-    return bool(numbers & typed)
+    # The reader provides text rather than offsets. A repeated answer is
+    # ambiguous: never bind a number to a unit at a different occurrence.
+    # Require one exact occurrence and one complete numeric mention.
+    positions = [match.start() for match in re.finditer(
+        r"(?=" + re.escape(answer) + r")", text)]
+    numbers = list(re.finditer(NUMBER, answer))
+    if len(positions) != 1 or len(numbers) != 1:
+        return False
+    start = positions[0]
+    number = numbers[0]
+    location = (start + number.start(), start + number.end())
+    typed = re.finditer("(" + NUMBER + r")\s*(?:" + UNITS[kind] + r")(?!\w)", text)
+    return any(match.span(1) == location for match in typed)
 
 
 def sigmoid(x):

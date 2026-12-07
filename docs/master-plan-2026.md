@@ -5,7 +5,7 @@ Goal: source-grounded Vietnamese/multilingual retrieval, deep reading, book revi
 | Phase | Work | Status |
 |---|---|---|
 | Core | Recovery, transactional index, retrieval 2.0, real concurrent retrieval, mixed read/write, Knowledge Library 2.0 | Existing benchmark passes |
-| Core | Qdrant transport | Latest workflow PASS on 0768f9e; intermittent transport unresolved |
+| Core | Qdrant transport | Latest workflow PASS on 5aee6b9; intermittent transport unresolved |
 | Core | Benchmark cache / selective executor | Continued acceptance |
 | Book | Hierarchical semantic, compression, verification, fidelity, quarantine, real-book suite | Existing CI evidence; real-book semantic acceptance incomplete |
 | Book | Multi-level summary, deep reading, critical review, multi-book, argument map, cross-book relations | Integrated tests pass |
@@ -19,7 +19,8 @@ Goal: source-grounded Vietnamese/multilingual retrieval, deep reading, book revi
 | Book | Disk graph query Phase 2C | 4/4 integrated tests pass |
 | Book | Graph crash recovery | 4/4 integrated tests pass |
 | Book | Graph scale | 64/256 nodes benchmark integrated and workflow passes |
-| Core | Sustained mixed read/write | 3/4 on 0768f9e; 100k/20 ReadTimeout |
+| Core | Sustained mixed read/write | Workflow recovered on 5aee6b9; intermittent timeout unresolved |
+| Book | Budget-aware extractive selection | 5/5 integrated tests pass; quality evaluation pending |
 | Reasoning | Automatic entity extraction | Leading conditional correction accepted; integrated suite green |
 | Reasoning | Relation inference, cross-book synthesis, deep review generation | Not implemented |
 | Reasoning | Multilingual NLI | Baseline 27/36; clause 31/36; relevance 31/36, one false entailment; MiniLM rejected: 16/36, 9 false entailments on V2 |
@@ -63,3 +64,6 @@ Candidate fixture preflight correction: replace two domains that overlapped the 
 
 ## 0768f9e acceptance and budget-aware extractive candidate
 19 completed, 13 passed, 6 failed. Standard Python 3.12 1192 passed, 1 skipped, 16 subtests; long-form 348 passed, four recovery tests integrated and graph scale workflow passed. NLI V2 completed: baseline 25/36, 7 true accepts, 2 false; MiniLM 16/36, 6 true accepts, 9 false (contradiction 1/12). Reject MiniLM; no promotion or relabeling. Sustained 100k/20 failed ReadTimeout, other three passed. Add opt-in budget-aware lexical selection: bounded enumeration of safe exact excerpts (max 696 combinations), prefer original lexical shortlist coverage, enforce serialized output budget, never truncate evidence or restore quarantined material. Five synthetic tests in existing long-form CI. This is separate extractive candidate, not model generation recovery or automatic fallback. Original local-generation gate remains failed, benign heading still requires review. P0: independent NLI evaluation with stronger candidate, local generation quality, router, security/container, sustained transport diagnosis. P1: evaluate excerpt quality with independent sources and actual tokenizer; no production approval, no merge.
+
+## 5aee6b9 acceptance and typed evidence location correction
+19 completed, 14 passed, 5 failed. Python 3.12 1197 passed, 1 skipped, 16 subtests; long-form 353 passed, including 5 budget-aware selection tests. Sustained and Qdrant workflows pass; intermittent transport root cause unresolved. Router 18/21 jobs pass, all 12 real shards complete; regression 25/32 (balanced 2/8), holdout 13/16 (balanced 1/4), attribute 12/16 (balanced 1/4); negatives 20/20 and zero wrong successful answers. Failure attribution: 7 consensus disagreements, 7 selection/answerability gaps, no retrieval gap in failed positives. Fix concrete typed shadow verifier defect: equal numbers in different unit contexts could be bound to the wrong occurrence; require unique exact reader text occurrence and a single numeric match at identical source offsets, reject ambiguous repeated spans and partial numbers. Eight regression cases. Existing calibration procedure, thresholds, main consensus decoder, access/budget policy and gates unchanged; typed candidate remains shadow-only. This is a correctness fix, not a demonstrated quality gain. Next: inspect recalibrated results, independent stronger NLI and local generation evaluation, security/container remediation; no merge or production approval.

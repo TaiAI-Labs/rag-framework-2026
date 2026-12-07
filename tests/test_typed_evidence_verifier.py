@@ -59,3 +59,17 @@ def test_group_cross_validation_and_nulls():
     assert select_typed({"a": 0.8, "b": 0.79}, 0.5) == ()
     with pytest.raises(ValueError):
         calibrate_groups(groups[:-1])
+
+
+@pytest.mark.parametrize("kind, sentence, span, expected", [
+    ("duration", "Chờ 12 giờ; giá 12 đồng.", "12 đồng", False),
+    ("duration", "Chờ 12 giờ; giá 12 đồng.", "12", False),
+    ("duration", "Chờ 12 giờ; giá 12 đồng.", "12 giờ", True),
+    ("duration", "Chờ 12 giờ.", "2", False),
+    ("duration", "Chờ 112 giờ.", "12", False),
+    ("duration", "Chờ 12 giờ hoặc 24 giờ.", "12 giờ hoặc 24 giờ", False),
+    ("duration", "Chờ 12 giờ; giá 20 đồng.", "12 giờ", True),
+    ("temperature", "Nhiệt độ 25 độ C; giá 25 đồng.", "25 đồng", False),
+])
+def test_span_value_requires_unique_exact_numeric_location(kind, sentence, span, expected):
+    assert span_has_value(kind, sentence, span) is expected
