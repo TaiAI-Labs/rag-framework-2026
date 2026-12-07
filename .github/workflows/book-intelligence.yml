@@ -23,6 +23,10 @@ on:
       - "scripts/book_deep_reading.py"
       - "scripts/book_critical_review.py"
       - "scripts/book_cross_book_review.py"
+      - "scripts/book_argument_map.py"
+      - "scripts/book_cross_book_relations.py"
+      - "tests/test_book_argument_map.py"
+      - "tests/test_book_cross_book_relations.py"
       - "tests/test_book_cross_book_review.py"
       - "tests/test_book_critical_review.py"
       - "tests/test_book_multilevel_summary.py"
@@ -59,7 +63,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -e ".[dev]"
-      - run: python -m pytest -v tests/test_book_intelligence.py tests/test_book_windowed_summary.py tests/test_book_structure.py tests/test_book_formats.py tests/test_book_checkpoint.py tests/test_book_abstractive.py tests/test_book_synthesis.py tests/test_book_evidence_review.py tests/test_book_claim_review_protocol.py tests/test_book_claim_review_cli.py tests/test_book_quarantine_review.py tests/test_book_compression_review.py tests/test_book_semantic_verification.py tests/test_book_contextual_quarantine.py tests/test_book_real_suite.py tests/test_book_review_protocol.py tests/test_book_multilevel_summary.py tests/test_book_deep_reading.py tests/test_book_critical_review.py tests/test_book_cross_book_review.py
+      - run: python -m pytest -v tests/test_book_intelligence.py tests/test_book_windowed_summary.py tests/test_book_structure.py tests/test_book_formats.py tests/test_book_checkpoint.py tests/test_book_abstractive.py tests/test_book_synthesis.py tests/test_book_evidence_review.py tests/test_book_claim_review_protocol.py tests/test_book_claim_review_cli.py tests/test_book_quarantine_review.py tests/test_book_compression_review.py tests/test_book_semantic_verification.py tests/test_book_contextual_quarantine.py tests/test_book_real_suite.py tests/test_book_review_protocol.py tests/test_book_multilevel_summary.py tests/test_book_deep_reading.py tests/test_book_critical_review.py tests/test_book_cross_book_review.py tests/test_book_argument_map.py tests/test_book_cross_book_relations.py
       - run: python -m scripts.benchmark_book_intelligence --out book-intelligence.json
       - run: python -m scripts.benchmark_book_windows --out book-windows.json
       - run: python -m scripts.benchmark_book_checkpoint --out book-checkpoint.json
