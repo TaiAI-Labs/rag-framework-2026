@@ -1,9 +1,3 @@
-{"id":"v2-orchard-0","domain":"orchard","premise":"Vườn lê chỉ thu hoạch vào tháng chín. Vườn đào thu hoạch tháng sáu.","hypothesis":"Lê được thu hoạch vào tháng chín.","label":"entailment"}
-{"id":"v2-orchard-1","domain":"orchard","premise":"Vườn lê chỉ thu hoạch vào tháng chín. Vườn đào thu hoạch tháng sáu.","hypothesis":"Lê được thu hoạch vào tháng sáu.","label":"contradiction"}
-{"id":"v2-orchard-2","domain":"orchard","premise":"Vườn lê chỉ thu hoạch vào tháng chín. Vườn đào thu hoạch tháng sáu.","hypothesis":"Vườn lê có hai mươi cây.","label":"neutral"}
-{"id":"v2-museum-0","domain":"museum","premise":"Tủ trưng bày A được khóa suốt ngày thứ hai. Tủ B vẫn mở.","hypothesis":"Vào thứ hai, tủ A không mở.","label":"entailment"}
-{"id":"v2-museum-1","domain":"museum","premise":"Tủ trưng bày A được khóa suốt ngày thứ hai. Tủ B vẫn mở.","hypothesis":"Tủ A mở vào thứ hai.","label":"contradiction"}
-{"id":"v2-museum-2","domain":"museum","premise":"Tủ trưng bày A được khóa suốt ngày thứ hai. Tủ B vẫn mở.","hypothesis":"Tủ A được làm từ thép.","label":"neutral"}
 {"id":"v2-textile-0","domain":"textile","premise":"Mỗi cuộn vải xanh dài 12 mét. Cuộn vải đỏ dài 18 mét.","hypothesis":"Cuộn vải đỏ dài hơn cuộn xanh 6 mét.","label":"entailment"}
 {"id":"v2-textile-1","domain":"textile","premise":"Mỗi cuộn vải xanh dài 12 mét. Cuộn vải đỏ dài 18 mét.","hypothesis":"Cuộn xanh dài hơn cuộn đỏ.","label":"contradiction"}
 {"id":"v2-textile-2","domain":"textile","premise":"Mỗi cuộn vải xanh dài 12 mét. Cuộn vải đỏ dài 18 mét.","hypothesis":"Vải đỏ có xuất xứ từ Nhật Bản.","label":"neutral"}
@@ -34,3 +28,9 @@
 {"id":"v2-planetarium-0","domain":"planetarium","premise":"Rạp chiếu đóng cửa vào thứ tư và mở vào mọi ngày khác trong tuần.","hypothesis":"Rạp mở cửa sáu ngày mỗi tuần.","label":"entailment"}
 {"id":"v2-planetarium-1","domain":"planetarium","premise":"Rạp chiếu đóng cửa vào thứ tư và mở vào mọi ngày khác trong tuần.","hypothesis":"Rạp mở cửa thứ tư.","label":"contradiction"}
 {"id":"v2-planetarium-2","domain":"planetarium","premise":"Rạp chiếu đóng cửa vào thứ tư và mở vào mọi ngày khác trong tuần.","hypothesis":"Rạp có 120 ghế.","label":"neutral"}
+{"id":"v2-ceramics_workshop-0","domain":"ceramics_workshop","premise":"Lò nung số một chỉ chạy vào ca sáng. Lò số hai chỉ chạy vào ca chiều.","hypothesis":"Lò số một không hoạt động vào ca chiều.","label":"entailment"}
+{"id":"v2-ceramics_workshop-1","domain":"ceramics_workshop","premise":"Lò nung số một chỉ chạy vào ca sáng. Lò số hai chỉ chạy vào ca chiều.","hypothesis":"Lò số một hoạt động vào ca chiều.","label":"contradiction"}
+{"id":"v2-ceramics_workshop-2","domain":"ceramics_workshop","premise":"Lò nung số một chỉ chạy vào ca sáng. Lò số hai chỉ chạy vào ca chiều.","hypothesis":"Lò số một dùng điện ba pha.","label":"neutral"}
+{"id":"v2-printing_press-0","domain":"printing_press","premise":"Bản in thử phải được duyệt trước khi in hàng loạt. Bản chưa duyệt không được đưa vào sản xuất.","hypothesis":"Phải duyệt bản in thử trước khi sản xuất hàng loạt.","label":"entailment"}
+{"id":"v2-printing_press-1","domain":"printing_press","premise":"Bản in thử phải được duyệt trước khi in hàng loạt. Bản chưa duyệt không được đưa vào sản xuất.","hypothesis":"Bản chưa duyệt được phép in hàng loạt.","label":"contradiction"}
+{"id":"v2-printing_press-2","domain":"printing_press","premise":"Bản in thử phải được duyệt trước khi in hàng loạt. Bản chưa duyệt không được đưa vào sản xuất.","hypothesis":"Bản in thử có khổ giấy A4.","label":"neutral"}
