@@ -16,6 +16,7 @@ on:
       - "evals/fairy_tales/**"
       - "evals/operations_vi/**"
       - "scripts/compare_operations_challenge.py"
+      - "scripts/benchmark_cross_book_matching.py"
       - "scripts/eval.py"
       - "pyproject.toml"
       - ".github/workflows/quality.yml"
@@ -144,6 +145,8 @@ jobs:
         run: >-
           python -m scripts.compare_operations_challenge operations-legacy.json
           operations-guarded.json --out operations-challenge-ab.json
+      - name: Real BGE-M3 cross-book matching pilot
+        run: python -m scripts.benchmark_cross_book_matching --out cross-book-matching.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -165,3 +168,4 @@ jobs:
             operations-legacy.json
             operations-guarded.json
             operations-challenge-ab.json
+            cross-book-matching.json

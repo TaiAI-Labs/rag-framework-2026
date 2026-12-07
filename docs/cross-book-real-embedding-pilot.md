@@ -1,0 +1,5 @@
+# Cross-book real embedding pilot 1.0
+
+0948359 verified: 19/19 workflows finished, 14 succeeded, 5 failed. Python 3.12 1124 passed, 1 skipped, 16 subtests; long-form 291 passed, including 16 binding tests. Qdrant 4/4 passed after two failed runs; not yet sustained recovery. Local generation, multilingual NLI, router, container and historical security remain blocking.
+
+New BAAI/bge-m3 CPU pilot runs in existing Quality gate, after existing retrieval gates, using the existing HF cache. Three synthetic works, twelve exact-source claims, one broad topic, 48 cross-work pairs, 12 expected relevant pairs including an opposing proposition. Synthetic reviewer declarations are not independent human reviews. Fixed provisional cosine threshold .65; precision and recall both >= .75 required, no automatic threshold tuning. No relation classification, actual book evaluation, model revision pin or production promotion. Two synthetic harness tests; model run pending. No additional workflow. Keep PR draft, no merge.
