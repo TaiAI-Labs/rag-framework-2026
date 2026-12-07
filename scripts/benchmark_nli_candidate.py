@@ -6,15 +6,28 @@ import os
 from pathlib import Path
 from time import perf_counter
 
-from src.core.local_model_assets import verify_locked_snapshot, verify_snapshot_manifest
+from src.core.local_model_assets import verify_locked_snapshot
 from src.core.nli_evidence_pilot import LABELS, evaluate
 from src.core.nli_model_manifest import nli_manifest
 
 BASE = Path("evals/nli_vi_pilot_v1")
 NEW = Path("evals/nli_vi_candidate_v2/pairs.jsonl")
-FILES = ("config.json", "model.safetensors", "sentencepiece.bpe.model",
-         "special_tokens_map.json", "tokenizer.json", "tokenizer_config.json")
-WEIGHT = "91b323ccf247ec1e3b5925d566230bae7c52de8147e6062b42e250089a3fc80b"
+# Public artifact inventory observed in run 47793166088, job 146540385339.
+# This locks reproducibility, not upstream identity or model quality.
+_CANDIDATE_MANIFEST = {
+    "config.json": {"size": 1032,
+                    "sha256": "79862295be1538a947e0f56d495ef8d658c3eaebcfb42c7ad96229d195ca745d"},
+    "model.safetensors": {"size": 427997022,
+                          "sha256": "91b323ccf247ec1e3b5925d566230bae7c52de8147e6062b42e250089a3fc80b"},
+    "sentencepiece.bpe.model": {"size": 5069051,
+                                "sha256": "cfc8146abe2a0488e9e2a0c56de7952f7c11ab059eca145a0a727afce0db2865"},
+    "special_tokens_map.json": {"size": 280,
+                                "sha256": "06e405a36dfe4b9604f484f6a1e619af1a7f7d09e34a8555eb0b77b66318067f"},
+    "tokenizer.json": {"size": 17082758,
+                        "sha256": "098c131bb4423163db239755e309facaa6850059f850f9f3d88a78344a4b631c"},
+    "tokenizer_config.json": {"size": 565,
+                              "sha256": "86139ce1f39e814bcdb99a6fe30c0c4983911508aad07417e616d994fb74eb25"},
+}
 
 
 def load_cases():
@@ -28,16 +41,45 @@ def load_cases():
     return cases
 
 
-def score(path, cases, architecture):
+def _load_local_model(path, architecture):
+    """Only the two verified snapshot revisions; no arbitrary model identifier."""
     import torch
     from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
+    if architecture == "deberta-v2" and Path(path).name == "704310ca0bb8eb15bca150fc1e11083cd423dd02":
+        tokenizer = AutoTokenizer.from_pretrained(
+            path, revision="704310ca0bb8eb15bca150fc1e11083cd423dd02",
+            local_files_only=True, trust_remote_code=False, use_fast=True)
+        model = AutoModelForSequenceClassification.from_pretrained(
+            path, revision="704310ca0bb8eb15bca150fc1e11083cd423dd02",
+            local_files_only=True, trust_remote_code=False, use_safetensors=True,
+            torch_dtype=torch.float32).eval()
+    elif architecture == "deberta-v2" and Path(path).name == "08e97d4626c80790e50f75da74ed1fecfda644af":
+        tokenizer = AutoTokenizer.from_pretrained(
+            path, revision="08e97d4626c80790e50f75da74ed1fecfda644af",
+            local_files_only=True, trust_remote_code=False, use_fast=True)
+        model = AutoModelForSequenceClassification.from_pretrained(
+            path, revision="08e97d4626c80790e50f75da74ed1fecfda644af",
+            local_files_only=True, trust_remote_code=False, use_safetensors=True,
+            torch_dtype=torch.float32).eval()
+    elif architecture == "xlm-roberta" and Path(path).name == "6ebbd640507e968c1e03eec6f56edd2a79388f36":
+        tokenizer = AutoTokenizer.from_pretrained(
+            path, revision="6ebbd640507e968c1e03eec6f56edd2a79388f36",
+            local_files_only=True, trust_remote_code=False, use_fast=True)
+        model = AutoModelForSequenceClassification.from_pretrained(
+            path, revision="6ebbd640507e968c1e03eec6f56edd2a79388f36",
+            local_files_only=True, trust_remote_code=False, use_safetensors=True,
+            torch_dtype=torch.float32).eval()
+    else:
+        raise ValueError("Unexpected local NLI snapshot revision or architecture")
+    return tokenizer, model
+
+
+def score(path, cases, architecture):
+    import torch
+
     start = perf_counter()
-    tokenizer = AutoTokenizer.from_pretrained(path, local_files_only=True,
-                                               trust_remote_code=False, use_fast=True)
-    model = AutoModelForSequenceClassification.from_pretrained(
-        path, local_files_only=True, trust_remote_code=False,
-        use_safetensors=True, torch_dtype=torch.float32).eval()
+    tokenizer, model = _load_local_model(path, architecture)
     if model.config.model_type != architecture or model.config.num_labels != 3:
         raise ValueError("Unexpected candidate architecture")
     if tuple(model.config.id2label[i].casefold() for i in range(3)) != LABELS:
@@ -64,7 +106,7 @@ def run(report):
     if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RAG_NLI_PILOT_ISOLATED") != "1":
         raise RuntimeError("Candidate must run in isolated CI")
     import torch
-    from huggingface_hub import HfApi, snapshot_download
+    from huggingface_hub import snapshot_download
 
     torch.set_num_threads(2)
     torch.set_num_interop_threads(1)
@@ -75,24 +117,11 @@ def run(report):
                                  allow_patterns=sorted(nli_manifest()), token=False)
     verify_locked_snapshot(baseline, "704310ca0bb8eb15bca150fc1e11083cd423dd02", nli_manifest())
     report["baseline"] = score(baseline, cases, "deberta-v2")
-    info = HfApi().model_info("MoritzLaurer/multilingual-MiniLMv2-L6-mnli-xnli",
-                              revision="6ebbd640507e968c1e03eec6f56edd2a79388f36",
-                              files_metadata=True, token=False)
-    if info.sha != "6ebbd640507e968c1e03eec6f56edd2a79388f36":
-        raise ValueError("Candidate revision mismatch")
-    records = {}
-    for file in info.siblings:
-        if file.rfilename in FILES:
-            records[file.rfilename] = {"size": file.size,
-                "algorithm": "sha256" if file.lfs else "git-blob-sha1",
-                "digest": file.lfs.sha256 if file.lfs else file.blob_id}
-    if set(records) != set(FILES) or sum(r["size"] for r in records.values()) > 600_000_000:
-        raise ValueError("Candidate asset inventory mismatch")
     path = snapshot_download("MoritzLaurer/multilingual-MiniLMv2-L6-mnli-xnli",
                              revision="6ebbd640507e968c1e03eec6f56edd2a79388f36",
-                             allow_patterns=list(FILES), token=False)
-    report["candidate_assets"] = verify_snapshot_manifest(
-        path, "6ebbd640507e968c1e03eec6f56edd2a79388f36", records, WEIGHT)
+                             allow_patterns=sorted(_CANDIDATE_MANIFEST), token=False)
+    report["candidate_assets"] = verify_locked_snapshot(
+        path, "6ebbd640507e968c1e03eec6f56edd2a79388f36", _CANDIDATE_MANIFEST)
     report["candidate"] = score(path, cases, "xlm-roberta")
     report["complete"] = True
     report["passed"] = report["candidate"]["passed"]

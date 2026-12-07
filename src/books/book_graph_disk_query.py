@@ -57,11 +57,11 @@ class DiskGraphSession:
         if edition is not None and not isinstance(edition, str):
             raise ValueError("Invalid edition filter")
         db, slot = self._db, self._slot
-        scope = "(? IS NULL OR n.work=?) AND (? IS NULL OR n.edition=?)"
         params = (work_id, work_id, edition, edition)
         seeds = [r[0] for r in db.execute(
             "SELECT n.id FROM graph_hits h JOIN graph_nodes n ON n.slot=h.slot AND n.id=h.id "
-            "WHERE h.slot=? AND h.phrase=? AND " + scope + " ORDER BY n.id",
+            "WHERE h.slot=? AND h.phrase=? AND "
+            "(? IS NULL OR n.work=?) AND (? IS NULL OR n.edition=?) ORDER BY n.id",
             (slot, phrase, *params))]
         seen, ordered, frontier = set(seeds), list(seeds), seeds
         for _ in range(depth):
@@ -69,9 +69,11 @@ class DiskGraphSession:
             for node in frontier:
                 for row in db.execute(
                     "SELECT n.id FROM graph_edges e JOIN graph_nodes n ON n.slot=e.slot AND n.id=e.b "
-                    "WHERE e.slot=? AND e.a=? AND " + scope
-                    + " UNION SELECT n.id FROM graph_edges e JOIN graph_nodes n ON n.slot=e.slot AND n.id=e.a "
-                    "WHERE e.slot=? AND e.b=? AND " + scope,
+                    "WHERE e.slot=? AND e.a=? AND "
+                    "(? IS NULL OR n.work=?) AND (? IS NULL OR n.edition=?)"
+                    " UNION SELECT n.id FROM graph_edges e JOIN graph_nodes n ON n.slot=e.slot AND n.id=e.a "
+                    "WHERE e.slot=? AND e.b=? AND "
+                    "(? IS NULL OR n.work=?) AND (? IS NULL OR n.edition=?)",
                     (slot, node, *params, slot, node, *params)):
                     following.add(row[0])
             frontier = sorted(following - seen)

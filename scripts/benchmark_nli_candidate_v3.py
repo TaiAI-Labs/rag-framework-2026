@@ -6,15 +6,43 @@ import os
 from pathlib import Path
 
 from scripts.benchmark_nli_candidate import score
-from src.core.local_model_assets import verify_locked_snapshot, verify_snapshot_manifest
+from src.core.local_model_assets import verify_locked_snapshot
 from src.core.nli_evidence_pilot import evaluate
 from src.core.nli_model_manifest import nli_manifest
 
 MODEL = "MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7"
 REVISION = "08e97d4626c80790e50f75da74ed1fecfda644af"
-WEIGHT = "7c8e29f1115986d032e92b0fbaa0bdef1062a46f658b08705f237c05014a8541"
-FILES = {"added_tokens.json", "config.json", "model.safetensors", "special_tokens_map.json",
-         "spm.model", "tokenizer.json", "tokenizer_config.json"}
+# Public inventory observed in run 47847413668; reproducibility, not quality approval.
+_CANDIDATE_MANIFEST = {
+    "added_tokens.json": {
+        "size": 23,
+        "sha256": "fb697283833d25e2c711f1bc37730ecd8b20f4bd5f015db1d84aefe0adc9155a"
+    },
+    "config.json": {
+        "size": 1093,
+        "sha256": "bc7b85f164a17c1b007d87fb99d3676f4a4d2e6511d2288dd3f5334dc0f34e6b"
+    },
+    "model.safetensors": {
+        "size": 557652046,
+        "sha256": "7c8e29f1115986d032e92b0fbaa0bdef1062a46f658b08705f237c05014a8541"
+    },
+    "special_tokens_map.json": {
+        "size": 173,
+        "sha256": "311de3f4eed9d76a43bf0d71f10e62e086ca65ccce9f15d5da0d2098bf519ecc"
+    },
+    "spm.model": {
+        "size": 4305025,
+        "sha256": "13c8d666d62a7bc4ac8f040aab68e942c861f93303156cc28f5c7e885d86d6e3"
+    },
+    "tokenizer.json": {
+        "size": 16316151,
+        "sha256": "e23095eb61ba944c7be3a5d3e8ec19e37ce7ced0daa03550bde03e83c21b3f8a"
+    },
+    "tokenizer_config.json": {
+        "size": 467,
+        "sha256": "25e9f84c6b43da7bff43a0aee8eeee2c8a39d246823d8464b9275ef704eab42f"
+    }
+}
 V3 = Path("evals/nli_vi_candidate_v3/pairs.jsonl")
 V2 = Path("evals/nli_vi_candidate_v2/pairs.jsonl")
 OLD = (Path("evals/nli_vi_pilot_v1/pairs.jsonl"),
@@ -36,7 +64,7 @@ def run(report):
     if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RAG_NLI_PILOT_ISOLATED") != "1":
         raise RuntimeError("Candidate must run in isolated CI")
     import torch
-    from huggingface_hub import HfApi, snapshot_download
+    from huggingface_hub import snapshot_download
 
     torch.set_num_threads(2)
     torch.set_num_interop_threads(1)
@@ -48,22 +76,9 @@ def run(report):
                                  allow_patterns=sorted(nli_manifest()), token=False)
     verify_locked_snapshot(baseline, "704310ca0bb8eb15bca150fc1e11083cd423dd02", nli_manifest())
     report["baseline"] = score(baseline, cases, "deberta-v2")
-    info = HfApi().model_info(MODEL, revision=REVISION, files_metadata=True, token=False)
-    if info.sha != REVISION:
-        raise ValueError("Unexpected candidate revision")
-    records = {}
-    for file in info.siblings:
-        if file.rfilename in FILES:
-            if file.rfilename in records or type(file.size) is not int or file.size <= 0:
-                raise ValueError("Invalid candidate metadata")
-            records[file.rfilename] = {"size": file.size,
-                "algorithm": "sha256" if file.lfs else "git-blob-sha1",
-                "digest": file.lfs.sha256 if file.lfs else file.blob_id}
-    if (set(records) != FILES or sum(r["size"] for r in records.values()) > 650_000_000
-            or records["model.safetensors"]["digest"] != WEIGHT):
-        raise ValueError("Unexpected candidate asset inventory")
-    path = snapshot_download(MODEL, revision=REVISION, allow_patterns=sorted(FILES), token=False)
-    report["candidate_assets"] = verify_snapshot_manifest(path, REVISION, records, WEIGHT)
+    path = snapshot_download(MODEL, revision="08e97d4626c80790e50f75da74ed1fecfda644af",
+                             allow_patterns=sorted(_CANDIDATE_MANIFEST), token=False)
+    report["candidate_assets"] = verify_locked_snapshot(path, REVISION, _CANDIDATE_MANIFEST)
     report["candidate"] = score(path, cases, "deberta-v2")
     report["candidate_v2_regression"] = score(path, read_cases(V2), "deberta-v2")
     report["complete"] = True

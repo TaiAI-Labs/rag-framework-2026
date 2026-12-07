@@ -1,0 +1,32 @@
+name: Static security recovery V3 targeted checks
+on:
+  push:
+    branches: [experiments/static-security-recovery-v3]
+permissions:
+  contents: read
+jobs:
+  static-graph:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]" "bandit==1.8.6"
+      - run: ruff check scripts/benchmark_nli_candidate.py scripts/benchmark_nli_candidate_v3.py tests/test_nli_candidate_assets.py src/books/book_graph_index.py src/books/book_graph_disk_query.py tests/test_book_graph_sql_filters.py
+      - run: python -m pytest -v tests/test_nli_candidate_assets.py tests/test_nli_candidate_v3.py tests/test_local_model_assets.py tests/test_nli_evidence_pilot.py tests/test_book_graph_sql_filters.py tests/test_book_graph_index.py tests/test_book_graph_disk_query.py tests/test_book_graph_crash_recovery.py tests/test_book_graph_persistent_index.py tests/test_book_graph_store.py
+      - name: Unchanged full static security gate
+        run: |
+          status=0
+          bandit -r src scripts -ll -ii -f json -o bandit.json || status=$?
+          python scripts/security_scan_summary.py bandit bandit.json
+          exit "$status"
+      - run: python -m scripts.benchmark_book_graph_scale
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bandit-report
+          path: bandit.json

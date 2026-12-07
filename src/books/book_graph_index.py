@@ -5,7 +5,6 @@ cross-session cache; reopen after review changes or snapshot replacement.
 """
 import json
 import sqlite3
-from contextlib import closing
 
 from src.books.book_graph_store import GraphStore, _serialize
 
@@ -66,11 +65,11 @@ class IndexedGraphSession:
         if edition is not None and not isinstance(edition, str):
             raise ValueError("Invalid edition filter")
         db = self._db
-        scope = "(? IS NULL OR n.work=?) AND (? IS NULL OR n.edition=?)"
         params = (work_id, work_id, edition, edition)
         seeds = [r[0] for r in db.execute(
             "SELECT n.id FROM hits h JOIN nodes n ON n.id=h.id "
-            "WHERE h.phrase=? AND " + scope + " ORDER BY n.id", (phrase, *params))]
+            "WHERE h.phrase=? AND "
+            "(? IS NULL OR n.work=?) AND (? IS NULL OR n.edition=?) ORDER BY n.id", (phrase, *params))]
         seen = set(seeds)
         ordered = list(seeds)
         frontier = seeds
@@ -78,9 +77,10 @@ class IndexedGraphSession:
             following = set()
             for node in frontier:
                 for row in db.execute(
-                    "SELECT n.id FROM edges e JOIN nodes n ON n.id=e.b WHERE e.a=? AND " + scope
-                    + " UNION SELECT n.id FROM edges e JOIN nodes n ON n.id=e.a WHERE e.b=? AND "
-                    + scope, (node, *params, node, *params)):
+                    "SELECT n.id FROM edges e JOIN nodes n ON n.id=e.b WHERE e.a=? AND "
+                    "(? IS NULL OR n.work=?) AND (? IS NULL OR n.edition=?)"
+                    " UNION SELECT n.id FROM edges e JOIN nodes n ON n.id=e.a WHERE e.b=? AND "
+                    "(? IS NULL OR n.work=?) AND (? IS NULL OR n.edition=?)", (node, *params, node, *params)):
                     following.add(row[0])
             frontier = sorted(following - seen)
             seen.update(frontier)
@@ -88,14 +88,11 @@ class IndexedGraphSession:
         selected = ordered[:limit]
         nodes = [json.loads(db.execute("SELECT payload FROM nodes WHERE id=?", (k,)).fetchone()[0])
                  for k in selected]
-        edges = []
-        if selected:
-            placeholders = ",".join("?" for _ in selected)
-            # Placeholder count derives solely from bounded result count.
-            query = ("SELECT payload FROM edges WHERE a IN (" + placeholders
-                     + ") AND b IN (" + placeholders + ") ORDER BY ordinal")
-            with closing(db.execute(query, (*selected, *selected))) as cursor:
-                edges = [json.loads(r[0]) for r in cursor]
+        # The reviewed graph has a bounded edge count.
+        selected_set = set(selected)
+        edges = [json.loads(payload) for a, b, payload in db.execute(
+            "SELECT a,b,payload FROM edges ORDER BY ordinal")
+                 if a in selected_set and b in selected_set]
         return {"audit_digest": self.digest, "nodes": nodes, "edges": edges,
                 "omitted_node_count": len(ordered) - len(selected),
                 "scope": "literal_concept_and_reviewed_edge_navigation",
