@@ -128,6 +128,20 @@ def candidate_diagnostics(payload, case, namespaces, decoy):
             "candidate_sentences": len(choices)}
 
 
+def capture_qa_replay(payload, diagnostics):
+    """Only called on scope-checked, authored CI evidence after dispatch."""
+    if not diagnostics or "reader" not in diagnostics or diagnostics.get("completed") is not True:
+        return None
+    if payload is None:
+        raise ValueError("Completed QA without captured payload")
+    choices = sentence_choices(payload)
+    sources = {e.citation_id: Path(e.logical_key).stem for e in payload.evidence}
+    if set(choices) != set(diagnostics["semantic_scores"]):
+        raise ValueError("Replay candidate coverage mismatch")
+    return [{"id": key, "source": sources[cid], "text": text}
+            for key, (cid, text) in choices.items()]
+
+
 def run(root, report, out, shard, shards, dataset):
     require_ci()
     os.environ.update(RAG_DISABLE_DOTENV="1", RAG_BM25_ENGINE="compact_prefix",
@@ -238,6 +252,7 @@ def run(root, report, out, shard, shards, dataset):
             diagnostics = adapter.last_diagnostics
             rank_diagnostic = reader_rank_diagnostics(
                 captured[0] if captured else None, case, diagnostics, adapter.calibration)
+            replay = capture_qa_replay(captured[0] if captured else None, diagnostics)
             captured.clear()
             shadows = evaluate_shadow(diagnostics.pop("shadow", {}), case, namespaces, decoy) if diagnostics else {}
             # Full counterfactual retains baseline for non-reader routes.
@@ -256,7 +271,7 @@ def run(root, report, out, shard, shards, dataset):
                                    "sources_ok": sources_ok, "elapsed_ms": result.elapsed_ms,
                                    "attempts": result.attempts, "reserved_tokens": result.reserved_tokens,
                                    "semantic": diagnostics, "shadows": shadows, "reader_rank": rank_diagnostic,
-                                   "candidates": candidates, "joint_outcome": joint_outcome,
+                                   "candidates": candidates, "qa_replay": replay, "joint_outcome": joint_outcome,
                                    "typed_outcome": typed_outcome})
             checkpoint(out, report)
             print(json.dumps({"case": case["id"], "status": result.status,

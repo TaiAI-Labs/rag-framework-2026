@@ -5,7 +5,7 @@ Goal: source-grounded Vietnamese/multilingual retrieval, deep reading, book revi
 | Phase | Work | Status |
 |---|---|---|
 | Core | Recovery, transactional index, retrieval 2.0, real concurrent retrieval, mixed read/write, Knowledge Library 2.0 | Existing benchmark passes |
-| Core | Qdrant transport | Latest A/B and retrieval 10k/50k/100k PASS on d0a256a; intermittent transport root cause unresolved |
+| Core | Qdrant transport | Latest A/B and retrieval 10k/50k/100k PASS on 346c84a; intermittent transport root cause unresolved |
 | Core | Benchmark cache / selective executor | Continued acceptance |
 | Book | Hierarchical semantic, compression, verification, fidelity, quarantine, real-book suite | Existing CI evidence; real-book semantic acceptance incomplete |
 | Book | Multi-level summary, deep reading, critical review, multi-book, argument map, cross-book relations | Integrated tests pass |
@@ -19,18 +19,18 @@ Goal: source-grounded Vietnamese/multilingual retrieval, deep reading, book revi
 | Book | Disk graph query Phase 2C | 4/4 integrated tests pass |
 | Book | Graph crash recovery | 4/4 integrated tests pass |
 | Book | Graph scale | 64/256 nodes benchmark integrated and workflow passes |
-| Core | Sustained mixed read/write | Workflow PASS on d0a256a; intermittent timeout unresolved |
+| Core | Sustained mixed read/write | Workflow PASS on 346c84a; intermittent timeout unresolved |
 | Book | Budget-aware extractive selection | 6/6 selector tests pass; real-tokenizer 36/36 valid vs 30/36 lexical; section-aware A/B 122/144 vs 106/144; private review protocol 8/8 tests pass; independent labels still needed |
 | Reasoning | Automatic entity extraction | Leading conditional correction accepted; integrated suite green |
 | Reasoning | Cross-book entity resolution | Reviewed literal-pair pilot 12/12 synthetic tests PASS; no automatic merging or semantic certification |
 | Reasoning | Relation inference, cross-book synthesis, deep review generation | Not implemented |
 | Reasoning | Multilingual NLI | Baseline 27/36; clause 31/36; relevance 31/36, one false entailment; MiniLM rejected: 16/36, 9 false entailments on V2 |
-| Reasoning | Router | 50/64; balanced 4/16, 20/20 negatives, zero wrong successful; rank attribution 12/12 failures diagnosed; packed-context rejected (4/4 positives, 3/4 nulls, 1 wrong); alternative QA candidate screen pending |
+| Reasoning | Router | 50/64; balanced 4/16, 20/20 negatives, zero wrong successful; rank attribution 12/12 failures diagnosed; packed-context rejected (4/4 positives, 3/4 nulls, 1 wrong); alternative QA 23/24 vs 19/24, one wrong accepted, screen FAIL; locked full-router replay pending |
 | Reasoning | Local generation | 64-token Qwen 4/4 valid, 5/12 important hits vs 8/12 each matched lexical method; gate failed |
-| Core | Standard CI | d0a256a: 1290 passed, 1 skipped; all supported Python jobs pass |
+| Core | Standard CI | 346c84a: 1297 passed, 1 skipped; all supported Python jobs pass |
 | Book | Duplicate-safe constrained decoder / matched budget diagnostic | Six new tests pass; matched 64-token diagnostic complete; both lexical methods 8/8 feasible hits, Qwen 5/8 |
 | Reasoning | Alternative NLI 2mil7 | V3 31/36, 3 false accepts; V2 27/36, 1 false accept; rejected for production |
-| Production | Static analysis | PASS on d0a256a; Bandit 0 findings |
+| Production | Static analysis | PASS on 346c84a; Bandit 0 findings |
 | Production | Historical secret inventory | Integrated CI report verified, 7 historical / 0 current, 7 locators, owner adjudication pending |
 | Production | Container security, historical secret review | Failed gates; no exceptions or history rewrite |
 | Production | Acceptance | Blocked; PR draft, no merge |
@@ -122,3 +122,6 @@ On accepted 0214e54 local generation run 47992934243, direct matched comparison 
 
 ## d0a256a acceptance and alternative QA model screen
 19 completed, 14 pass, 5 fail. Python 3.12 1290 passed, 1 skipped, 3 warnings, 16 subtests; all Python jobs and lint pass; long-form 411 passed; Bandit 0 findings. Retrieval, sustained and Qdrant A/B PASS. Router 48029961364 12/12 real shards pass, three aggregate gates fail: 50/64 answerable, balanced 4/16, 20/20 negatives, zero wrong successful. Packed-context completes 80 pairs, both pairwise and packed 4/4 positives, 3/4 nulls, 1 false accept; reject, remove routine packed inference only, preserve tests and historical implementation. New isolated pinned mDeBERTa QA candidate MIT ~1.11 GB with exact published weight SHA256 and verified six-file snapshot metadata, no pickle/remote code. Same calibration set and unchanged scoring policy; matched 24 evaluation groups per model (8 prior, 16 new authored), 144 evaluation and 24 calibration pairs total, sequential loading in separate process only once in regression shard 0, no new workflow. Separate diagnostic artifact and strict screen; no production model or threshold change. Seven new tests; CI pending. Metadata verified during provisioning, offline lock of all assets pending actual run. New authored labels not independently reviewed; no quality claim until actual inference. History/container, NLI, local generation and real-book independent review remain P0. No merge or production approval.
+
+## 346c84a acceptance and locked QA candidate replay
+19 completed, 14 pass, 5 fail. Standard Python 3.12 1297 passed, 1 skipped, 3 warnings, 16 subtests; all Python and lint jobs pass. Long-form 411 passed, Bandit 0 findings, retrieval/sustained/Qdrant PASS. Router 48073640649 all 12 real shards pass, three aggregate gates fail. Alternative QA actual-model report: baseline 9/12 positive and 10/12 null, 2 wrong, mDeBERTa 11/12 positive and 12/12 null, 1 wrong; 19/24 vs 23/24 correct, 3012.86 vs 6851.24ms per 72 evaluation pairs. Candidate improves but fails zero-wrong gate; no promotion or threshold tuning. Lock six actual verified SHA256 assets. Replace routine candidate screen with once-per-run replay of candidate against same authored scope-checked evidence choices in all 12 shards, unchanged semantic selection and exact consensus; check source literal, score IDs and original aggregate integrity, retain nonreader baseline. Separate artifact in existing regression aggregate job, original gates unchanged; extend aggregate job timeout only to accommodate one model load. Eight synthetic tests, CI pending, no new workflow; offline replay does not certify actual runtime budget, scope implementation, latency or semantic correctness. P0 NLI, balanced reasoning, local generation, history/container and independent book review remain. No merge.

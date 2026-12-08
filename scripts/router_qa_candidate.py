@@ -13,7 +13,7 @@ import time
 from scripts.benchmark_retrieval_load import require_ci
 from scripts.router_packed_reader_pilot import load_groups
 from src.core.answerability_evidence_adapter import QAReader, calibrate_reader, select_reader
-from src.core.local_model_assets import verify_snapshot_manifest
+from src.core.local_model_assets import verify_locked_snapshot
 from src.core.pinned_model_manifests import pinned_manifest
 
 MODEL = "timpal0l/mdeberta-v3-base-squad2"
@@ -21,6 +21,32 @@ REVISION = "34b16f2566a11f2ee413dd4b1ca10e2030ef40fa"
 WEIGHT = "16675f4d0b1dcaa8ae44b9d8cd395c7c539de1d5ae06a7242389b195502ef3c2"
 FILES = ("added_tokens.json", "config.json", "model.safetensors",
          "special_tokens_map.json", "tokenizer.json", "tokenizer_config.json")
+ASSET_LOCK = {
+    "added_tokens.json": {
+        "size": 23,
+        "sha256": "fb697283833d25e2c711f1bc37730ecd8b20f4bd5f015db1d84aefe0adc9155a"
+    },
+    "config.json": {
+        "size": 879,
+        "sha256": "37a58cdb26f26ee9ec2ecd037159669c0aec28a015395c91f99736d5498174ee"
+    },
+    "model.safetensors": {
+        "size": 1112909866,
+        "sha256": "16675f4d0b1dcaa8ae44b9d8cd395c7c539de1d5ae06a7242389b195502ef3c2"
+    },
+    "special_tokens_map.json": {
+        "size": 173,
+        "sha256": "311de3f4eed9d76a43bf0d71f10e62e086ca65ccce9f15d5da0d2098bf519ecc"
+    },
+    "tokenizer.json": {
+        "size": 16316053,
+        "sha256": "c6b52ff7043b8e7c0712d94ffa3c8a9c9522538157a11f5b59dd9051105497b7"
+    },
+    "tokenizer_config.json": {
+        "size": 453,
+        "sha256": "2bd085c40afa18e83c287df793b3a294ab3e6d5b27521aaed86b86658989aa5c"
+    }
+}
 DEV = Path("evals/evidence_calibration/rewrite-dev.jsonl")
 FRESH = Path("evals/evidence_calibration/qa-reader-candidate-v1.jsonl")
 
@@ -73,7 +99,9 @@ def candidate_records(info):
 
 class CandidateReader(QAReader):
     def __init__(self, path, records, development):
-        self.asset_manifest = verify_snapshot_manifest(path, REVISION, records, WEIGHT)
+        if records is not None and set(records) != set(ASSET_LOCK):
+            raise ValueError("Unexpected candidate provisioning inventory")
+        self.asset_manifest = verify_locked_snapshot(path, REVISION, ASSET_LOCK)
         import torch
         from transformers import AutoModelForQuestionAnswering, AutoTokenizer
 
