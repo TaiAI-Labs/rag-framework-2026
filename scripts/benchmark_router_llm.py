@@ -263,10 +263,6 @@ def run(root, report, out, shard, shards, dataset):
                               "correct": correct and scope_ok, "elapsed_ms": result.elapsed_ms}), flush=True)
             if not scope_ok:
                 raise RuntimeError("Forbidden evidence escaped scope")
-        # One existing shard only; reuse pinned reader, never route user traffic.
-        if dataset == "regression" and shard == 0:
-            from scripts.router_packed_reader_pilot import run_packed_reader
-            report["packed_reader_pilot"] = run_packed_reader(adapter.reader)
         report["peak_rss_bytes"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024
         report["complete"] = len(report["rows"]) == len(cases[shard::shards])
         # Shards only certify completion/integrity. The aggregate job enforces
