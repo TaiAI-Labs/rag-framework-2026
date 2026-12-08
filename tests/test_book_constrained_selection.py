@@ -112,7 +112,7 @@ def test_render_budget_filters_trie_before_model_dispatch():
                     language.finish(tokens)
                 assert any(token not in language.allowed(tokens[:index])
                            for index, token in enumerate(tokens)
-                           if tokens[:index] in language._edges)
+                           if tuple(tokens[:index]) in language._edges)
 
 
 def test_render_budget_all_excluded_fails_closed():
