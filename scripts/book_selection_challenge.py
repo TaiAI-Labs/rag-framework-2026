@@ -89,7 +89,9 @@ def aggregate(rows, *, topics=TOPICS, candidate_key="model"):
             "semantic_verified": False, "cases": rows}
 
 
-def run_challenge(model, generator_id, *, topics=TOPICS, candidate_key="model"):
+def run_challenge(model, generator_id, *, topics=TOPICS, candidate_key="model", output_cap=256):
+    if type(output_cap) is not int or not 1 <= output_cap <= 256:
+        raise ValueError("Invalid challenge output cap")
     rows = []
     for chapter, important in fixtures(topics):
         spans = _spans(chapter, digest(chapter.text))
@@ -104,8 +106,8 @@ def run_challenge(model, generator_id, *, topics=TOPICS, candidate_key="model"):
             result = generate_candidates([chapter], model, model.count_units,
                                          generator_id=generator_id,
                                          max_source_units=512, max_sentences=16,
-                                         max_input_units=2048, max_output_units=256,
-                                         max_total_units=2304, max_calls=1, max_claims=CAP)
+                                         max_input_units=2048, max_output_units=output_cap,
+                                         max_total_units=2048 + output_cap, max_calls=1, max_claims=CAP)
             if not result["complete"] or result["semantic_verified"] or result["window_count"] != 1:
                 raise ValueError("Incomplete selection")
             if model.last_quarantined_ids:

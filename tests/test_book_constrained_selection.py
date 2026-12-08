@@ -84,3 +84,54 @@ def test_selection_candidate_retains_holdout_gate():
               "cases": [{"id": "example", "passed": True}], "holdout": {"passed": False}}
     finalize_acceptance(report, 1)
     assert report["holdout_required"] and not report["passed"]
+
+
+def _safe_payload():
+    return json.dumps({"max_claims": 2, "chapter_title": "Sách",
+                       "source_sentences": [{"id": 1, "text": "Sách khô."},
+                                            {"id": 3, "text": "Dài " * 80},
+                                            {"id": 4, "text": "Kho sạch."}]},
+                      ensure_ascii=False)
+
+
+def test_render_budget_filters_trie_before_model_dispatch():
+    tokenizer = CharacterTokenizer()
+    payload = _safe_payload()
+    language = SelectionLanguage(tokenizer, [1, 3, 4], 2, 100, safe_payload=payload)
+    assert language.excluded_overbudget > 0
+    for n in (1, 2):
+        for ids in combinations([1, 3, 4], n):
+            tokens = tokenizer.encode(json.dumps({"ids": ids}, separators=(",", ":"))) + [0]
+            rendered = render_selected_claims(payload, ids)
+            if len(tokenizer.encode(rendered)) <= 100:
+                assert language.finish(tokens) == ids
+                for index, token in enumerate(tokens):
+                    assert token in language.allowed(tokens[:index])
+            else:
+                with pytest.raises(ValueError):
+                    language.finish(tokens)
+                assert any(token not in language.allowed(tokens[:index])
+                           for index, token in enumerate(tokens)
+                           if tokens[:index] in language._edges)
+
+
+def test_render_budget_all_excluded_fails_closed():
+    with pytest.raises(ValueError, match="No complete safe selection"):
+        SelectionLanguage(CharacterTokenizer(), [1, 3, 4], 2, 20, safe_payload=_safe_payload())
+
+
+def test_render_budget_binds_source_ids_and_cap():
+    with pytest.raises(ValueError, match="source mismatch"):
+        SelectionLanguage(CharacterTokenizer(), [1, 3], 2, 100, safe_payload=_safe_payload())
+    with pytest.raises(ValueError, match="source mismatch"):
+        SelectionLanguage(CharacterTokenizer(), [1, 3, 4], 1, 100, safe_payload=_safe_payload())
+
+
+def test_roomy_budget_preserves_all_legal_paths():
+    tokenizer = CharacterTokenizer()
+    language = SelectionLanguage(tokenizer, [1, 3, 4], 2, 1024, safe_payload=_safe_payload())
+    assert language.excluded_overbudget == 0
+    for n in (1, 2):
+        for ids in combinations([1, 3, 4], n):
+            tokens = tokenizer.encode(json.dumps({"ids": ids}, separators=(",", ":"))) + [0]
+            assert language.finish(tokens) == ids

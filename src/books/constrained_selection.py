@@ -10,7 +10,7 @@ MAX_SELECTED_IDS = 3
 class SelectionLanguage:
     """Compile legal canonical token sequences, including mandatory EOS."""
 
-    def __init__(self, tokenizer, ids, cap, output_limit):
+    def __init__(self, tokenizer, ids, cap, output_limit, *, safe_payload=None):
         if (not isinstance(ids, (list, tuple)) or not 1 <= len(ids) <= MAX_SOURCE_IDS
                 or any(type(i) is not int or not 1 <= i <= 512 for i in ids)
                 or list(ids) != sorted(set(ids))
@@ -24,8 +24,22 @@ class SelectionLanguage:
         self.eos = eos
         self._edges = {}
         self._complete = {}
+        if safe_payload is not None:
+            data = json.loads(safe_payload)
+            if (data["max_claims"] != cap
+                    or [row["id"] for row in data["source_sentences"]] != list(ids)):
+                raise ValueError("Selection language source mismatch")
+        self.excluded_overbudget = 0
         for n in range(1, min(cap, len(ids)) + 1):
             for selected in combinations(ids, n):
+                if safe_payload is not None:
+                    rendered = render_selected_claims(safe_payload, selected)
+                    rendered_tokens = tokenizer.encode(rendered, add_special_tokens=False, truncation=False)
+                    if not rendered_tokens:
+                        raise ValueError("Invalid rendered selection tokenization")
+                    if len(rendered_tokens) > output_limit:
+                        self.excluded_overbudget += 1
+                        continue
                 canonical = json.dumps({"ids": selected}, separators=(",", ":"))
                 tokens = tuple(tokenizer.encode(canonical, add_special_tokens=False, truncation=False))
                 if (not tokens or any(type(t) is not int or t < 0 or t in special for t in tokens)
@@ -39,6 +53,8 @@ class SelectionLanguage:
                 self._complete[full] = selected
                 for index, token in enumerate(full):
                     self._edges.setdefault(full[:index], set()).add(token)
+        if not self._complete:
+            raise ValueError("No complete safe selection fits output budget")
         self.max_tokens = max(map(len, self._complete))
 
     def allowed(self, prefix):

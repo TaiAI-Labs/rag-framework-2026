@@ -5,7 +5,7 @@ Goal: source-grounded Vietnamese/multilingual retrieval, deep reading, book revi
 | Phase | Work | Status |
 |---|---|---|
 | Core | Recovery, transactional index, retrieval 2.0, real concurrent retrieval, mixed read/write, Knowledge Library 2.0 | Existing benchmark passes |
-| Core | Qdrant transport | Latest workflow PASS on 9617855; intermittent transport unresolved |
+| Core | Qdrant transport | Latest workflow PASS on b8799d7; intermittent transport unresolved |
 | Core | Benchmark cache / selective executor | Continued acceptance |
 | Book | Hierarchical semantic, compression, verification, fidelity, quarantine, real-book suite | Existing CI evidence; real-book semantic acceptance incomplete |
 | Book | Multi-level summary, deep reading, critical review, multi-book, argument map, cross-book relations | Integrated tests pass |
@@ -19,15 +19,15 @@ Goal: source-grounded Vietnamese/multilingual retrieval, deep reading, book revi
 | Book | Disk graph query Phase 2C | 4/4 integrated tests pass |
 | Book | Graph crash recovery | 4/4 integrated tests pass |
 | Book | Graph scale | 64/256 nodes benchmark integrated and workflow passes |
-| Core | Sustained mixed read/write | Workflow PASS on 9617855; intermittent timeout unresolved |
-| Book | Budget-aware extractive selection | 6/6 selector tests pass; real-tokenizer 36/36 valid vs 30/36 lexical; section-aware A/B 122/144 vs 106/144; private review protocol pending CI |
+| Core | Sustained mixed read/write | Workflow PASS on b8799d7; intermittent timeout unresolved |
+| Book | Budget-aware extractive selection | 6/6 selector tests pass; real-tokenizer 36/36 valid vs 30/36 lexical; section-aware A/B 122/144 vs 106/144; private review protocol 8/8 tests pass; independent labels still needed |
 | Reasoning | Automatic entity extraction | Leading conditional correction accepted; integrated suite green |
 | Reasoning | Relation inference, cross-book synthesis, deep review generation | Not implemented |
 | Reasoning | Multilingual NLI | Baseline 27/36; clause 31/36; relevance 31/36, one false entailment; MiniLM rejected: 16/36, 9 false entailments on V2 |
 | Reasoning | Router | 50/64; balanced 4/16; numeric location regression accepted, no quality gain |
 | Reasoning | Local generation | Failed gate |
 | Reasoning | Alternative NLI 2mil7 | V3 31/36, 3 false accepts; V2 27/36, 1 false accept; rejected for production |
-| Production | Static analysis | PASS on 9617855; Bandit 0 findings |
+| Production | Static analysis | PASS on b8799d7; Bandit 0 findings |
 | Production | Container security, historical secret review | Failed gates; seven historical Gitleaks findings, working tree clean |
 | Production | Acceptance | Blocked; PR draft, no merge |
 
@@ -88,3 +88,6 @@ Candidate fixture preflight correction: replace two domains that overlapped the 
 
 ## 9617855 acceptance and private budget review protocol
 19 completed, 14 passed, 5 failed. Python 3.12 1229 passed, 1 skipped, 16 subtests; long-form 366 passed; local generation unit tests 100 passed; Bandit zero findings. Section-aware real-tokenizer A/B 96 attempts complete, each method 48/48 valid; important hits at 64/128/256 tokens budgeted 30/38/38 of 48, section-aware 32/45/45 of 48; aggregate 106/144 vs 122/144 (+11.11 percentage points). Authored passages only, selected section coverage may change with budget. Keep both opt-in methods; no default promotion. Add private source-bound review comparison with two complete reviewer declarations, exact immutable source/edition/unit/caps/method digest, no labels passed to selection, all-window preflight, explicit abstention, quarantined important retained in recall and unresolved selections in conservative precision. CLI uses UTF-8 bytes only, Python API accepts trusted versioned tokenizer counter; no external calls or private source/labels in CI, exclusive output file. Eight synthetic tests integrated in existing long-form workflow; actual independent review not yet performed. No new workflow or model. Owner must verify rights and independent reviewers; no claimed identity verification. P0 local generation, balanced reasoning, independent NLI, history/containers. No gate relaxation or merge.
+
+## b8799d7 acceptance and rendered-budget constrained decoder
+19 completed, 14 passed, 5 failed. Python 3.12 1237 passed, 1 skipped, 16 subtests; long-form 374 passed, private budget review 8/8; Bandit zero findings. Router real shards 12/12 complete, 50/64 answerable, balanced 4/16, 20/20 negatives, zero wrong successful answers; joint and typed recover zero. Local generation six matrix jobs fail; benign quoted heading remains quarantined, no automatic restoration. Concrete decoder gap: legal ID sequences can be short while exact rendered excerpts exceed output cap. Compile the existing finite language only from selections whose serialized exact excerpts fit the same real tokenizer budget, bind payload IDs/cap, fail closed if none, retain final validation and original EOS/ID checks. Four regression tests (feasible paths, no feasible, source mismatch, roomy parity); no default model change, no repair or quarantine change. Add separate 64-token real-model diagnostic on four previously authored windows, four additional bounded calls inside existing quarantine_select job, original 256-token gate and holdout unchanged. This is budget correctness, not demonstrated salience/semantic gain. Independent human-reviewed books and NLI still blocked on actual labels; history/container security unresolved. No merge or gate relaxation.

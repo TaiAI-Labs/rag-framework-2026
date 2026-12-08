@@ -239,7 +239,8 @@ class LocalBookGenerator:
             data = json.loads(user)
             language = SelectionLanguage(self.tokenizer,
                                          [r["id"] for r in data["source_sentences"]],
-                                         data["max_claims"], max_output_units)
+                                         data["max_claims"], max_output_units,
+                                         safe_payload=user)
         prompt = self.tokenizer.apply_chat_template(
             [{"role": "system", "content": instruction},
              {"role": "user", "content": user}],

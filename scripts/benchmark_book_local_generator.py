@@ -201,6 +201,14 @@ def run(report):
             report["budgeted_lexical_comparison"] = run_budget_comparison(model.count_units)
             from scripts.book_partition_selection_challenge import run_partition_comparison
             report["partitioned_budget_comparison"] = run_partition_comparison(model.count_units)
+            # Separate tight-budget real-model diagnostic. Do not credit it to
+            # the original 256-token generation or holdout acceptance gates.
+            model.budget = GenerationBudget(total=8192, context=4096, calls=4)
+            report["tight_budget_model_diagnostic"] = run_challenge(
+                model, MODEL + ":budget-constrained-64", topics=FRESH_TOPICS,
+                output_cap=64)
+            report["tight_budget_model_diagnostic"].update(
+                model.budget.report(), output_cap=64, production_approved=False)
             report["peak_rss_bytes"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss*1024
     finalize_acceptance(report, len(cases))
 
