@@ -5,7 +5,7 @@ Goal: source-grounded Vietnamese/multilingual retrieval, deep reading, book revi
 | Phase | Work | Status |
 |---|---|---|
 | Core | Recovery, transactional index, retrieval 2.0, real concurrent retrieval, mixed read/write, Knowledge Library 2.0 | Existing benchmark passes |
-| Core | Qdrant transport | Latest workflow PASS on 1d7518d; intermittent transport unresolved |
+| Core | Qdrant transport | 554704c: transport A/B 4/4 PASS; retrieval 10k ReadTimeout, 50k/100k PASS; root cause unresolved |
 | Core | Benchmark cache / selective executor | Continued acceptance |
 | Book | Hierarchical semantic, compression, verification, fidelity, quarantine, real-book suite | Existing CI evidence; real-book semantic acceptance incomplete |
 | Book | Multi-level summary, deep reading, critical review, multi-book, argument map, cross-book relations | Integrated tests pass |
@@ -22,17 +22,17 @@ Goal: source-grounded Vietnamese/multilingual retrieval, deep reading, book revi
 | Core | Sustained mixed read/write | Workflow PASS on 1d7518d; intermittent timeout unresolved |
 | Book | Budget-aware extractive selection | 6/6 selector tests pass; real-tokenizer 36/36 valid vs 30/36 lexical; section-aware A/B 122/144 vs 106/144; private review protocol 8/8 tests pass; independent labels still needed |
 | Reasoning | Automatic entity extraction | Leading conditional correction accepted; integrated suite green |
-| Reasoning | Cross-book entity resolution | Reviewed literal-pair pilot implemented, CI pending; no automatic merging or semantic certification |
+| Reasoning | Cross-book entity resolution | Reviewed literal-pair pilot 12 tests integrated PASS on 554704c; no automatic merging or semantic certification |
 | Reasoning | Relation inference, cross-book synthesis, deep review generation | Not implemented |
 | Reasoning | Multilingual NLI | Baseline 27/36; clause 31/36; relevance 31/36, one false entailment; MiniLM rejected: 16/36, 9 false entailments on V2 |
 | Reasoning | Router | 50/64; balanced 4/16; numeric location regression accepted, no quality gain |
 | Reasoning | Local generation | 64-token Qwen 4/4 valid, 5/12 important hits vs 8/12 each matched lexical method; gate failed |
-| Core | Standard CI | 1d7518d: 1254 passed, 1 skipped; all supported Python jobs pass |
+| Core | Standard CI | 554704c: 1266 passed, 1 skipped; all supported Python jobs pass |
 | Book | Duplicate-safe constrained decoder / matched budget diagnostic | Six new tests pass; matched 64-token diagnostic complete; both lexical methods 8/8 feasible hits, Qwen 5/8 |
 | Reasoning | Alternative NLI 2mil7 | V3 31/36, 3 false accepts; V2 27/36, 1 false accept; rejected for production |
 | Production | Static analysis | PASS on 1d7518d; Bandit 0 findings |
 | Production | Historical secret inventory | Integrated CI report verified, 7 historical / 0 current, 7 locators, owner adjudication pending |
-| Production | Container security, historical secret review | Failed gates; no exceptions or history rewrite |
+| Production | Container security, historical secret review | Ubuntu full candidate PASS; original Trixie and historical gate FAIL; no exceptions or history rewrite |
 | Production | Acceptance | Blocked; PR draft, no merge |
 
 Next: evaluate entity proposal coverage and precision; expand real-model matching to a held-out corpus before expanding inference; retain strict security gates, investigate recurrent Qdrant instability and resolve NLI/router/local generation blockers. Real authorized books and genuinely independent review remain required. No blanket exemptions, no history rewrite or production approval.
@@ -114,3 +114,8 @@ On accepted 0214e54 local generation run 47992934243, direct matched comparison 
 ## Ubuntu full-runtime candidate — 2026-12-08
 Preflight 48003424101 on 287acabd: all six tests pass; both runtime smoke checks pass; Trixie image/rootfs each 13 distinct HIGH/CRITICAL IDs (49 package findings, 11 without listed fix), Ubuntu 24.04 image/rootfs each zero. Candidate preflight passes; overall diagnostic fails because comparator is not clean. Artifact 16142072705. No full application built or production approval. Item 54: candidate preflight accepted only; item 55: matched tight-budget comparison accepted as diagnostic on 1d7518d (Qwen 5/12 vs both lexical methods 8/12, hindsight ceiling 8/12); no model promotion. Latest PR head 554704c: observed 8 successful, 3 failed, 8 running out of 19 at inspection; retrieval load newly failed at that snapshot and is not accepted. Reviewed entity resolution pilot still needs complete CI acceptance.
 P0 next: isolated Ubuntu full application build from 554704c, pinned observed Ubuntu digest, Python 3.12 system interpreter and isolated application venv, unchanged requirements and CPU torch, retain dpkg records, run package inventory/audit, image/rootfs Trivy with zero HIGH/CRITICAL and expected OS validation, existing Compose smoke/auth/ingestion/retrieval/restart. No extra model benchmark; existing smoke may download its embedding model. Keep production Dockerfile and original gates unchanged. Candidate not promoted; no merge. Independent book/NLI quality, Router/local generation, seven historical findings remain blockers. Full rollback/disaster recovery and real-model compatibility must be verified before any promotion.
+
+
+## 554704c and Ubuntu full-runtime acceptance — 2026-12-08
+PR #1: 19 complete, 13 passed, 6 failed (NLI, Router, local generation, retrieval load, original container candidate, Security). Python 3.12 1266 passed/1 skipped/16 subtests; long-form 411 passed; 12 reviewed cross-work entity tests accepted as synthetic review-protocol functionality, not independent identity quality. Qdrant transport A/B 4/4, mixed sustained PASS; retrieval load 10k ReadTimeout, 50k/100k PASS. No timeout change or causal resolution. Security static analysis and prompt tests pass; original history and both container scans fail. Ubuntu full runtime f7cc414, run 48012783304: every step PASS, Python 3.12.3, torch 2.15.0+cpu, SQLite 3.45.1; venv pip-audit zero and no unaudited packages; both Trivy scans zero HIGH/CRITICAL with Ubuntu identified; Compose auth, ingestion, retrieval, permissions and restart persistence pass; artifact 16146751419. Item 57 accepted as isolated candidate only. No production Dockerfile or PR head change.
+Item 58: Ubuntu Runtime Compatibility & Recovery Acceptance — implemented on isolated candidate-derived branch. Rebuild same pinned base and full requirements; revalidate existing packaging, dependency audit and scans in same job, then run unchanged BGE-M3 1/4/8-worker cold/warm concurrency gate directly inside actual candidate container and unchanged 26 recovery tests against two disposable Qdrant services. Test-only pytest harness mounted read-only, never installed into candidate image. Validate actual recovery metrics and four restored collections; retain reports. Cross-image rollback still required separately before promotion, and dependency resolution may drift between builds. No gate change or default promotion. P0 remaining cross-image rollback, intermittent Qdrant transport, NLI/Router/local generation, seven historical findings and independent book quality. No merge or history rewrite.
