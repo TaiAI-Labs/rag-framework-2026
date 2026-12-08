@@ -110,9 +110,11 @@ def test_render_budget_filters_trie_before_model_dispatch():
             else:
                 with pytest.raises(ValueError):
                     language.finish(tokens)
-                assert any(token not in language.allowed(tokens[:index])
-                           for index, token in enumerate(tokens)
-                           if tuple(tokens[:index]) in language._edges)
+                for index, token in enumerate(tokens):
+                    if token not in language.allowed(tokens[:index]):
+                        break
+                else:
+                    pytest.fail("Overbudget selection remains reachable")
 
 
 def test_render_budget_all_excluded_fails_closed():
@@ -135,3 +137,23 @@ def test_roomy_budget_preserves_all_legal_paths():
         for ids in combinations([1, 3, 4], n):
             tokens = tokenizer.encode(json.dumps({"ids": ids}, separators=(",", ":"))) + [0]
             assert language.finish(tokens) == ids
+
+
+def test_duplicate_text_paths_are_removed_before_decoding():
+    tokenizer = CharacterTokenizer()
+    payload = json.dumps({"max_claims": 2, "chapter_title": "Sách",
+                          "source_sentences": [{"id": 1, "text": "Sách khô."},
+                                               {"id": 3, "text": " Sách khô. "},
+                                               {"id": 4, "text": "Kho sạch."}]})
+    language = SelectionLanguage(tokenizer, [1, 3, 4], 2, 1024, safe_payload=payload)
+    assert language.excluded_duplicate_text == 1
+    expected = {(1,), (3,), (4,), (1, 4), (3, 4)}
+    stack, actual = [()], set()
+    while stack:
+        prefix = stack.pop()
+        assert len(prefix) <= language.max_tokens
+        if prefix and prefix[-1] == tokenizer.eos_token_id:
+            actual.add(language.finish(prefix))
+            continue
+        stack.extend(prefix + (token,) for token in language.allowed(prefix))
+    assert actual == expected

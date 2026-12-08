@@ -30,9 +30,16 @@ class SelectionLanguage:
                     or [row["id"] for row in data["source_sentences"]] != list(ids)):
                 raise ValueError("Selection language source mismatch")
         self.excluded_overbudget = 0
+        self.excluded_duplicate_text = 0
+        texts = ({row["id"]: row["text"].strip() for row in data["source_sentences"]}
+                 if safe_payload is not None else {})
         for n in range(1, min(cap, len(ids)) + 1):
             for selected in combinations(ids, n):
                 if safe_payload is not None:
+                    # Reject duplicate claims before inference, as the final parser does.
+                    if len({texts[i] for i in selected}) != n:
+                        self.excluded_duplicate_text += 1
+                        continue
                     rendered = render_selected_claims(safe_payload, selected)
                     rendered_tokens = tokenizer.encode(rendered, add_special_tokens=False, truncation=False)
                     if not rendered_tokens:

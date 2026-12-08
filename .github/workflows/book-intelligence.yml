@@ -10,6 +10,7 @@ on:
       - "tests/test_book_formats.py"
       - "tests/test_book_checkpoint.py"
       - "tests/test_book_abstractive.py"
+      - "tests/test_book_constrained_selection.py"
       - "tests/test_book_synthesis.py"
       - "tests/test_book_evidence_review.py"
       - "tests/test_book_claim_review_protocol.py"
@@ -33,6 +34,8 @@ on:
       - "tests/test_book_budget_selection_challenge.py"
       - "scripts/book_budget_selection_challenge.py"
       - "scripts/book_partition_selection_challenge.py"
+      - "scripts/book_tight_budget_comparison.py"
+      - "tests/test_book_tight_budget_comparison.py"
       - "tests/test_book_partitioned_budget_selection.py"
       - "tests/test_book_partition_selection_challenge.py"
       - "tests/test_book_graph_persistent_index.py"
@@ -84,7 +87,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -e ".[dev]"
-      - run: python -m pytest -v tests/test_book_intelligence.py tests/test_book_windowed_summary.py tests/test_book_structure.py tests/test_book_formats.py tests/test_book_checkpoint.py tests/test_book_abstractive.py tests/test_book_synthesis.py tests/test_book_evidence_review.py tests/test_book_claim_review_protocol.py tests/test_book_claim_review_cli.py tests/test_book_quarantine_review.py tests/test_book_compression_review.py tests/test_book_semantic_verification.py tests/test_book_contextual_quarantine.py tests/test_book_real_suite.py tests/test_book_review_protocol.py tests/test_book_multilevel_summary.py tests/test_book_deep_reading.py tests/test_book_critical_review.py tests/test_book_cross_book_review.py tests/test_book_argument_map.py tests/test_book_cross_book_relations.py tests/test_book_cross_book_semantic_matching.py tests/test_book_entity_attribute_binding.py tests/test_book_knowledge_graph.py tests/test_book_automatic_entity_extraction.py tests/test_book_graph_store.py tests/test_book_graph_index.py tests/test_book_graph_persistent_index.py tests/test_book_graph_disk_query.py tests/test_book_graph_crash_recovery.py tests/test_book_budgeted_lexical_selection.py tests/test_book_budget_selection_challenge.py tests/test_book_partitioned_budget_selection.py tests/test_book_partition_selection_challenge.py tests/test_book_budget_review.py
+      - run: python -m pytest -v tests/test_book_intelligence.py tests/test_book_windowed_summary.py tests/test_book_structure.py tests/test_book_formats.py tests/test_book_checkpoint.py tests/test_book_abstractive.py tests/test_book_constrained_selection.py tests/test_book_synthesis.py tests/test_book_evidence_review.py tests/test_book_claim_review_protocol.py tests/test_book_claim_review_cli.py tests/test_book_quarantine_review.py tests/test_book_compression_review.py tests/test_book_semantic_verification.py tests/test_book_contextual_quarantine.py tests/test_book_real_suite.py tests/test_book_review_protocol.py tests/test_book_multilevel_summary.py tests/test_book_deep_reading.py tests/test_book_critical_review.py tests/test_book_cross_book_review.py tests/test_book_argument_map.py tests/test_book_cross_book_relations.py tests/test_book_cross_book_semantic_matching.py tests/test_book_entity_attribute_binding.py tests/test_book_knowledge_graph.py tests/test_book_automatic_entity_extraction.py tests/test_book_graph_store.py tests/test_book_graph_index.py tests/test_book_graph_persistent_index.py tests/test_book_graph_disk_query.py tests/test_book_graph_crash_recovery.py tests/test_book_budgeted_lexical_selection.py tests/test_book_budget_selection_challenge.py tests/test_book_partitioned_budget_selection.py tests/test_book_partition_selection_challenge.py tests/test_book_budget_review.py tests/test_book_tight_budget_comparison.py
       - run: python -m scripts.benchmark_book_intelligence --out book-intelligence.json
       - run: python -m scripts.benchmark_book_windows --out book-windows.json
       - run: python -m scripts.benchmark_book_checkpoint --out book-checkpoint.json

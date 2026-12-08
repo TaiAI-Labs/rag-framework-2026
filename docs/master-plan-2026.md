@@ -5,7 +5,7 @@ Goal: source-grounded Vietnamese/multilingual retrieval, deep reading, book revi
 | Phase | Work | Status |
 |---|---|---|
 | Core | Recovery, transactional index, retrieval 2.0, real concurrent retrieval, mixed read/write, Knowledge Library 2.0 | Existing benchmark passes |
-| Core | Qdrant transport | Latest workflow PASS on b8799d7; intermittent transport unresolved |
+| Core | Qdrant transport | Latest workflow PASS on daca6ff; intermittent transport unresolved |
 | Core | Benchmark cache / selective executor | Continued acceptance |
 | Book | Hierarchical semantic, compression, verification, fidelity, quarantine, real-book suite | Existing CI evidence; real-book semantic acceptance incomplete |
 | Book | Multi-level summary, deep reading, critical review, multi-book, argument map, cross-book relations | Integrated tests pass |
@@ -19,16 +19,19 @@ Goal: source-grounded Vietnamese/multilingual retrieval, deep reading, book revi
 | Book | Disk graph query Phase 2C | 4/4 integrated tests pass |
 | Book | Graph crash recovery | 4/4 integrated tests pass |
 | Book | Graph scale | 64/256 nodes benchmark integrated and workflow passes |
-| Core | Sustained mixed read/write | Workflow PASS on b8799d7; intermittent timeout unresolved |
+| Core | Sustained mixed read/write | Workflow PASS on daca6ff; intermittent timeout unresolved |
 | Book | Budget-aware extractive selection | 6/6 selector tests pass; real-tokenizer 36/36 valid vs 30/36 lexical; section-aware A/B 122/144 vs 106/144; private review protocol 8/8 tests pass; independent labels still needed |
 | Reasoning | Automatic entity extraction | Leading conditional correction accepted; integrated suite green |
 | Reasoning | Relation inference, cross-book synthesis, deep review generation | Not implemented |
 | Reasoning | Multilingual NLI | Baseline 27/36; clause 31/36; relevance 31/36, one false entailment; MiniLM rejected: 16/36, 9 false entailments on V2 |
 | Reasoning | Router | 50/64; balanced 4/16; numeric location regression accepted, no quality gain |
-| Reasoning | Local generation | Failed gate |
+| Reasoning | Local generation | 64-token Qwen 4/4 valid, 5/12 important hits vs 8/12 each matched lexical method; gate failed |
+| Core | Standard CI | daca6ff: 1248 passed, 1 skipped; all supported Python jobs pass |
+| Book | Duplicate-safe constrained decoder / matched budget diagnostic | Integrated candidate; acceptance pending |
 | Reasoning | Alternative NLI 2mil7 | V3 31/36, 3 false accepts; V2 27/36, 1 false accept; rejected for production |
-| Production | Static analysis | PASS on b8799d7; Bandit 0 findings |
-| Production | Container security, historical secret review | Failed gates; seven historical Gitleaks findings, working tree clean |
+| Production | Static analysis | PASS on daca6ff; Bandit 0 findings |
+| Production | Historical secret inventory | Integrated CI report verified, 7 historical / 0 current, 7 locators, owner adjudication pending |
+| Production | Container security, historical secret review | Failed gates; no exceptions or history rewrite |
 | Production | Acceptance | Blocked; PR draft, no merge |
 
 Next: evaluate entity proposal coverage and precision; expand real-model matching to a held-out corpus before expanding inference; retain strict security gates, investigate recurrent Qdrant instability and resolve NLI/router/local generation blockers. Real authorized books and genuinely independent review remain required. No blanket exemptions, no history rewrite or production approval.
@@ -97,3 +100,9 @@ Candidate fixture preflight correction: replace two domains that overlapped the 
 
 ## 0214e54 acceptance and integrated historical locator review
 19 completed, 14 passed, 5 failed. Standard Python 3.12 1241 passed, 1 skipped, 16 subtests; Python 3.11 and 3.13 pass; long-form 374 passed; Bandit zero. Rendered-budget decoder regression recovered, local-generation unit suite 104 passed, tight 64-token real model diagnostic 4/4 structurally valid but 5/12 important hits versus first-k 6 and existing unconstrained outline 12; original generation gate still fails. Outline is not a matched 64-token comparator. Do not promote model. Historical locator experiment 86944eb run 47992966183: lint and 7 tests pass; scan and artifact upload pass, 7 historical/0 current, 7 unique locators, artifact 16137004197; final gate fails as designed. Read exact historical source locations with metadata-only output: NLI finding 1377ea2 line18 matches a current NLI manifest SHA256 literal, nearby model asset inventory and verification call; three intelligent-router workflow findings occur in actions/cache steps, key fields; likely noncredential contexts, not an independent adjudication. Other three findings are smoke OPENAI_API_KEY, README API_KEYS, localhost deployment auth example; actual validity/revocation not verified. Keep all seven unresolved for owner review, no automatic exception. Integrate exact tested locator script/tests/docs and add locator-only artifact generation after unchanged original Gitleaks history/current steps in existing Security acceptance; existing failures remain authoritative. No additional workflow or model download. Container scans still 11 distinct IDs, both Python audits clean. Coverage V2 research only (147/180 vs 145/180). P0 next: owner review/revocation as needed, container remediation, independent NLI/book quality, Router and generation. No history rewrite, scanner exclusion or merge. Integrated CI pending.
+
+## Matched decoder budget comparison candidate design
+On accepted 0214e54 local generation run 47992934243, direct matched comparison of the same four bridge/seed windows at 64 tokens: Qwen 5/12 important hits, Budget-aware 8/12, Section-aware 8/12; all 4/4 valid per method. Lexical methods each render 236 total tokens, model rendered token count not logged separately. The previous 12/12 unconstrained outline is not budget matched. Keep Qwen unpromoted. Candidate excludes duplicate stripped-text combinations from trie before inference and adds post-inference matched comparator with hindsight feasible-subset ceiling, no additional neural calls. Six new synthetic tests; add decoder tests to long-form workflow. Preserve original gates. Base daca6ff integrated historical secret locator. The candidate was held until its 19 workflows finished; integration acceptance follows below. No production claims, no merge.
+
+## daca6ff acceptance and integration of matched budget diagnostic
+19 completed, 14 passed, 5 failed. Python 3.12 1248 passed, 1 skipped, 3 warnings, 16 subtests; Python 3.11/3.13 and lint pass; long-form 374 passed. Security run 47999135839: static analysis zero findings, history scan 7 and current scan 0, locator inventory reports 7 unique locators and production_approved=false; locator-only artifact 16139214056 uploaded (1573 bytes). Seven original inventory tests included in Standard CI. This accepts the inventory process, not the findings. Owner must independently classify and rotate/revoke actual credentials where appropriate; never publish raw secret material or bypass original scan. Container and original security gates fail. Local generation run 47999135923: 104 unit tests pass; 64-token diagnostic complete and 5/12 important hits, no quality gain. Integrate reviewed candidate e3a8ba8's eight-file change on the completed daca6ff base in one commit: duplicate stripped-text trie filtering, matched budget scoring and hindsight ceiling, public trie API regression, six new synthetic tests, decoder tests included in long-form suite. No additional model calls or workflow definitions; existing generation acceptance remains strict. Candidate has not run in CI yet. P0 next: verify six new tests and real-tokenizer diagnostic, resolve history/container findings, independent NLI and real-book review, balanced reasoning and local-generation quality. No merge or production approval.

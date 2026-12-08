@@ -209,6 +209,10 @@ def run(report):
                 output_cap=64)
             report["tight_budget_model_diagnostic"].update(
                 model.budget.report(), output_cap=64, production_approved=False)
+            from scripts.book_tight_budget_comparison import matched_tight_budget
+            report["matched_tight_budget_comparison"] = matched_tight_budget(
+                report["tight_budget_model_diagnostic"], report["partitioned_budget_comparison"],
+                model.count_units)
             report["peak_rss_bytes"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss*1024
     finalize_acceptance(report, len(cases))
 
