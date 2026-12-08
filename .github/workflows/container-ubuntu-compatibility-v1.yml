@@ -1,8 +1,8 @@
-name: Ubuntu runtime compatibility and recovery acceptance V2
+name: Ubuntu runtime compatibility and recovery acceptance V3
 # Exploratory gate only. Original production and release gates unchanged.
 on:
   push:
-    branches: [experiments/container-ubuntu-compatibility-v2]
+    branches: [experiments/container-ubuntu-compatibility-v3]
 permissions:
   contents: read
 
@@ -56,6 +56,9 @@ jobs:
           set -euo pipefail
           docker run --rm -i --entrypoint /opt/venv/bin/python ultimate-rag:local - \
             < scripts/runtime_inventory.py > runtime-requirements.txt
+          # Require the recovery dependencies in the actual audited venv inventory.
+          grep -Eiq '^cryptography==' runtime-requirements.txt
+          grep -Eiq '^httpx==' runtime-requirements.txt
           docker run --rm --entrypoint /usr/local/bin/python ultimate-rag:local -c 'from importlib.util import find_spec; from importlib.metadata import distributions; from pathlib import Path; assert find_spec("pip") is None; assert not any(p for r in (Path("/usr/lib"),Path("/usr/local/lib")) for pattern in ("setuptools-*.dist-info","setuptools-*.whl","wheel-*.whl","pip-*.whl") for p in r.rglob(pattern)); print(len(list(distributions())))' > candidate-system-distribution-count.txt
           count="$(cat candidate-system-distribution-count.txt)"
           if [[ "$count" == 0 ]]; then
@@ -131,30 +134,6 @@ jobs:
           python -m pip install --target "$RUNNER_TEMP/compat-harness" "pytest==8.4.2"
           sudo chown -R 10001:10001 "$RUNNER_TEMP/compat-evidence" "$RUNNER_TEMP/compat-hf"
           docker image inspect --format '{{.Id}}' ultimate-rag:local > "$RUNNER_TEMP/compat-image-id.txt"
-      - name: Preflight model imports and source fixture inside actual candidate
-        id: model_preflight
-        run: |
-          set -euo pipefail
-          image="$(cat "$RUNNER_TEMP/compat-image-id.txt")"
-          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
-            --tmpfs /tmp:rw,nosuid,nodev,size=2g \
-            -e RAG_DISABLE_DOTENV=1 \
-            -v "$PWD/scripts:/app/scripts:ro" -v "$PWD/evals:/app/evals:ro" \
-            -v "$PWD/tests:/app/tests:ro" \
-            --entrypoint /opt/venv/bin/python "$image" -c 'import tests.fakes; from scripts.benchmark_real_concurrency import FIXTURE, validate_fixture; from src.rag.advanced_rag import AdvancedRAG; assert len(validate_fixture(FIXTURE)) == 32; print("Model benchmark imports and 32-case fixture verified")'
-      - name: Run unchanged real BGE-M3 concurrency gate inside candidate
-        run: |
-          set -euo pipefail
-          image="$(cat "$RUNNER_TEMP/compat-image-id.txt")"
-          docker run --rm --network host --read-only --cap-drop ALL --security-opt no-new-privileges \
-            --tmpfs /tmp:rw,nosuid,nodev,size=2g \
-            -e GITHUB_ACTIONS=true -e RAG_LOAD_TEST_ISOLATED=1 -e RAG_DISABLE_DOTENV=1 \
-            -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 -e MKL_NUM_THREADS=1 \
-            -v "$PWD/scripts:/app/scripts:ro" -v "$PWD/evals:/app/evals:ro" \
-            -v "$PWD/tests:/app/tests:ro" \
-            -v "$RUNNER_TEMP/compat-hf:/app/.cache/huggingface" \
-            -v "$RUNNER_TEMP/compat-evidence:/evidence" \
-            --entrypoint /opt/venv/bin/python "$image" -m scripts.benchmark_real_concurrency --out /evidence/real-concurrency-ab.json
       - name: Preflight recovery imports and test collection inside candidate
         id: recovery_preflight
         if: ${{ !cancelled() && steps.harness.outcome == 'success' }}
@@ -173,6 +152,32 @@ jobs:
             --entrypoint /opt/venv/bin/python "$image" -m pytest --collect-only -q -p no:cacheprovider \
             tests/test_disaster_recovery.py tests/test_encrypted_backup.py tests/test_backup_operations.py | tee "$RUNNER_TEMP/compat-evidence/recovery-collection.txt"
           grep -Eq '^26 tests collected' "$RUNNER_TEMP/compat-evidence/recovery-collection.txt"
+      - name: Preflight model imports and source fixture inside actual candidate
+        id: model_preflight
+        if: ${{ !cancelled() && steps.harness.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          image="$(cat "$RUNNER_TEMP/compat-image-id.txt")"
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --tmpfs /tmp:rw,nosuid,nodev,size=2g \
+            -e RAG_DISABLE_DOTENV=1 \
+            -v "$PWD/scripts:/app/scripts:ro" -v "$PWD/evals:/app/evals:ro" \
+            -v "$PWD/tests:/app/tests:ro" \
+            --entrypoint /opt/venv/bin/python "$image" -c 'import tests.fakes; from scripts.benchmark_real_concurrency import FIXTURE, validate_fixture; from src.rag.advanced_rag import AdvancedRAG; assert len(validate_fixture(FIXTURE)) == 32; print("Model benchmark imports and 32-case fixture verified")'
+      - name: Run unchanged real BGE-M3 concurrency gate inside candidate
+        if: ${{ !cancelled() && steps.model_preflight.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          image="$(cat "$RUNNER_TEMP/compat-image-id.txt")"
+          docker run --rm --network host --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --tmpfs /tmp:rw,nosuid,nodev,size=2g \
+            -e GITHUB_ACTIONS=true -e RAG_LOAD_TEST_ISOLATED=1 -e RAG_DISABLE_DOTENV=1 \
+            -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 -e MKL_NUM_THREADS=1 \
+            -v "$PWD/scripts:/app/scripts:ro" -v "$PWD/evals:/app/evals:ro" \
+            -v "$PWD/tests:/app/tests:ro" \
+            -v "$RUNNER_TEMP/compat-hf:/app/.cache/huggingface" \
+            -v "$RUNNER_TEMP/compat-evidence:/evidence" \
+            --entrypoint /opt/venv/bin/python "$image" -m scripts.benchmark_real_concurrency --out /evidence/real-concurrency-ab.json
       - name: Run unchanged encrypted recovery and backup operations tests inside candidate
         if: ${{ !cancelled() && steps.recovery_preflight.outcome == 'success' }}
         run: |
@@ -212,7 +217,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ubuntu-runtime-compatibility-v2-evidence
+          name: ubuntu-runtime-compatibility-v3-evidence
           path: |
             ${{ runner.temp }}/compat-evidence/
             ${{ runner.temp }}/compat-image-id.txt
