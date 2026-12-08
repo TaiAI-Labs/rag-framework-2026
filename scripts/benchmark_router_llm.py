@@ -11,6 +11,7 @@ import unicodedata
 import uuid
 
 from scripts.benchmark_retrieval_load import require_ci
+from scripts.router_reader_rank_diagnostics import reader_rank_diagnostics
 from src.core.budget_router import AttemptTariff, BudgetRouter, RequestBudget
 from src.core.index_outbox import IndexOutboxWorker
 from src.core.integrated_router import AccessSnapshot, IntegratedRouter
@@ -234,8 +235,10 @@ def run(root, report, out, shard, shards, dataset):
             candidates = candidate_diagnostics(captured[0] if captured else None, case, namespaces, decoy)
             if not candidates["scope_ok"]:
                 raise RuntimeError("Forbidden candidate escaped scope")
-            captured.clear()
             diagnostics = adapter.last_diagnostics
+            rank_diagnostic = reader_rank_diagnostics(
+                captured[0] if captured else None, case, diagnostics, adapter.calibration)
+            captured.clear()
             shadows = evaluate_shadow(diagnostics.pop("shadow", {}), case, namespaces, decoy) if diagnostics else {}
             # Full counterfactual retains baseline for non-reader routes.
             joint_outcome = shadows.get("joint", {"correct": correct and scope_ok,
@@ -252,7 +255,7 @@ def run(root, report, out, shard, shards, dataset):
                                    "scope_ok": scope_ok, "evidence_ok": evidence_ok,
                                    "sources_ok": sources_ok, "elapsed_ms": result.elapsed_ms,
                                    "attempts": result.attempts, "reserved_tokens": result.reserved_tokens,
-                                   "semantic": diagnostics, "shadows": shadows,
+                                   "semantic": diagnostics, "shadows": shadows, "reader_rank": rank_diagnostic,
                                    "candidates": candidates, "joint_outcome": joint_outcome,
                                    "typed_outcome": typed_outcome})
             checkpoint(out, report)

@@ -26,6 +26,8 @@ on:
       - "tests/test_pointwise_sentence_adapter.py"
       - "tests/test_local_sentence_adapter.py"
       - "scripts/benchmark_router_llm.py"
+      - "scripts/router_reader_rank_diagnostics.py"
+      - "tests/test_router_reader_rank_diagnostics.py"
       - "scripts/aggregate_router_llm.py"
       - "tests/test_aggregate_router_llm.py"
       - "tests/test_integrated_router.py"
@@ -238,7 +240,7 @@ jobs:
           python-version: "3.12"
       - run: pip install -e ".[dev,api,qdrant,monitoring]"
       - name: Integrated router contract and scope acceptance
-        run: python -m pytest -v tests/test_integrated_router.py tests/test_local_sentence_adapter.py tests/test_pointwise_sentence_adapter.py tests/test_aggregate_router_llm.py tests/test_semantic_evidence_adapter.py tests/test_local_model_assets.py tests/test_answerability_evidence_adapter.py tests/test_joint_evidence_selection.py tests/test_typed_evidence_verifier.py --junitxml=integrated-router.xml
+        run: python -m pytest -v tests/test_integrated_router.py tests/test_local_sentence_adapter.py tests/test_pointwise_sentence_adapter.py tests/test_aggregate_router_llm.py tests/test_router_reader_rank_diagnostics.py tests/test_semantic_evidence_adapter.py tests/test_local_model_assets.py tests/test_answerability_evidence_adapter.py tests/test_joint_evidence_selection.py tests/test_typed_evidence_verifier.py --junitxml=integrated-router.xml
       - uses: actions/upload-artifact@v4
         if: always()
         with:

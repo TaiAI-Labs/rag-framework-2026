@@ -6,6 +6,7 @@ import math
 from pathlib import Path
 
 from scripts.benchmark_router_llm import fixture_digest, load_cases
+from scripts.router_reader_rank_diagnostics import summarize_reader_ranks
 from src.core.semantic_evidence_adapter import MODEL, REVISION
 from src.core.answerability_evidence_adapter import (
     DECODER, QA_REVISION, QA_WEIGHT_SHA256, RERANKER_WEIGHT_SHA256,
@@ -176,6 +177,7 @@ def aggregate(reports, dataset="regression"):
     return {"scope": "authored_vi_extractive_real_llm", "model": MODEL,
             "decoder": DECODER, "dataset": dataset, "passed": passed,
             "fixture_digest": expected_digest, "failure_stages": failure_stages,
+            "reader_rank_attribution": summarize_reader_ranks(rows),
             "joint_dev_digest": dev_digest, "joint_counterfactual": joint_result,
             "typed_dev_digest": typed_digest, "typed_counterfactual": typed_result,
             "errors": errors, "asset_manifests": manifests[0] if manifests else {},

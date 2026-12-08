@@ -5,7 +5,7 @@ Goal: source-grounded Vietnamese/multilingual retrieval, deep reading, book revi
 | Phase | Work | Status |
 |---|---|---|
 | Core | Recovery, transactional index, retrieval 2.0, real concurrent retrieval, mixed read/write, Knowledge Library 2.0 | Existing benchmark passes |
-| Core | Qdrant transport | Latest A/B workflow PASS on 554704c; retrieval 10k cleanup timeout; intermittent transport unresolved |
+| Core | Qdrant transport | Latest A/B and retrieval 10k/50k/100k PASS on e9ce6c6; intermittent transport root cause unresolved |
 | Core | Benchmark cache / selective executor | Continued acceptance |
 | Book | Hierarchical semantic, compression, verification, fidelity, quarantine, real-book suite | Existing CI evidence; real-book semantic acceptance incomplete |
 | Book | Multi-level summary, deep reading, critical review, multi-book, argument map, cross-book relations | Integrated tests pass |
@@ -19,18 +19,18 @@ Goal: source-grounded Vietnamese/multilingual retrieval, deep reading, book revi
 | Book | Disk graph query Phase 2C | 4/4 integrated tests pass |
 | Book | Graph crash recovery | 4/4 integrated tests pass |
 | Book | Graph scale | 64/256 nodes benchmark integrated and workflow passes |
-| Core | Sustained mixed read/write | Workflow PASS on 554704c; intermittent timeout unresolved |
+| Core | Sustained mixed read/write | Workflow PASS on e9ce6c6; intermittent timeout unresolved |
 | Book | Budget-aware extractive selection | 6/6 selector tests pass; real-tokenizer 36/36 valid vs 30/36 lexical; section-aware A/B 122/144 vs 106/144; private review protocol 8/8 tests pass; independent labels still needed |
 | Reasoning | Automatic entity extraction | Leading conditional correction accepted; integrated suite green |
 | Reasoning | Cross-book entity resolution | Reviewed literal-pair pilot 12/12 synthetic tests PASS; no automatic merging or semantic certification |
 | Reasoning | Relation inference, cross-book synthesis, deep review generation | Not implemented |
 | Reasoning | Multilingual NLI | Baseline 27/36; clause 31/36; relevance 31/36, one false entailment; MiniLM rejected: 16/36, 9 false entailments on V2 |
-| Reasoning | Router | 50/64; balanced 4/16; numeric location regression accepted, no quality gain |
+| Reasoning | Router | 50/64; balanced 4/16, 20/20 negatives, zero wrong successful; post-dispatch rank attribution pending CI |
 | Reasoning | Local generation | 64-token Qwen 4/4 valid, 5/12 important hits vs 8/12 each matched lexical method; gate failed |
-| Core | Standard CI | 554704c: 1266 passed, 1 skipped; all supported Python jobs pass |
+| Core | Standard CI | e9ce6c6: 1271 passed, 1 skipped; all supported Python jobs pass |
 | Book | Duplicate-safe constrained decoder / matched budget diagnostic | Six new tests pass; matched 64-token diagnostic complete; both lexical methods 8/8 feasible hits, Qwen 5/8 |
 | Reasoning | Alternative NLI 2mil7 | V3 31/36, 3 false accepts; V2 27/36, 1 false accept; rejected for production |
-| Production | Static analysis | PASS on 554704c; Bandit 0 findings |
+| Production | Static analysis | PASS on e9ce6c6; Bandit 0 findings |
 | Production | Historical secret inventory | Integrated CI report verified, 7 historical / 0 current, 7 locators, owner adjudication pending |
 | Production | Container security, historical secret review | Failed gates; no exceptions or history rewrite |
 | Production | Acceptance | Blocked; PR draft, no merge |
@@ -113,3 +113,6 @@ On accepted 0214e54 local generation run 47992934243, direct matched comparison 
 
 ## 554704c acceptance and retrieval worker lifecycle diagnostics
 19 completed, 13 passed, 6 failed. Python 3.12 1266 passed, 1 skipped, 3 warnings, 16 subtests; all Python and lint jobs pass; long-form 411 passed, entity resolution 12 new tests accepted; Bandit zero findings. Retrieval 48011644212 fails 10k combined_guarded in delete_collection with httpx.ReadTimeout; 50k/100k pass. Empty request diagnostics, no proof of recall regression or transport root cause. Qdrant transport A/B and sustained pass. Prior cleanup finally could mask primary failures and drop a completed measurement. Add lifecycle phase logging, preserve first primary exception, attempt delete/close once, retain completed measurement only in failure diagnostics; all cleanup failures remain fatal. Five tests, existing retrieval gate tests now included in retrieval workflow. Same corpus, workload, timeout, model, transport and acceptance criteria. No retries or production changes. CI pending. P0 restore retrieval stability and retain NLI, balanced router, local generation, real independent book review, history and container blockers. Entity resolution is reviewed literal proposal only. No merge or production approval.
+
+## e9ce6c6 acceptance and balanced reader rank attribution
+19 complete, 14 pass, 5 fail. Standard Python 3.12 1271 passed, 1 skipped, 3 warnings, 16 subtests; all versions and lint pass; long-form 411 passed. Five new retrieval lifecycle tests pass; retrieval 48018601259 all 3 sizes PASS, sustained and Qdrant A/B PASS; intermittent transport root cause not established. Bandit 0 findings. Router 48018601044 all 12 real generation shards pass, three aggregates fail: regression 25/32, holdout 13/16, attribute 12/16; short 16/16 lexical 16/16 balanced 4/16 broad 14/16; 20/20 negative abstentions, zero wrong successful. Add authored-only post-dispatch reader rank diagnostic mapping exact expected-source single-sentence gold fragments to existing score IDs, classify gold threshold deficits, nongold top rank and QA ambiguity, count negative qualification; report unsupported or missing cases explicitly. Ten synthetic tests, existing workflow only, zero new inference or model assets, no runtime/threshold/gate change. This is failure attribution, not quality recovery. Keep all P0 blockers and independent source review outstanding. No merge or production approval.
