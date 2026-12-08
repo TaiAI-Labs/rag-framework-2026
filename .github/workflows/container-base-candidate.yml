@@ -1,7 +1,7 @@
 name: Container base candidate acceptance
 
-# Separate exploratory gate. The existing Security acceptance remains required
-# and continues scanning the unchanged production Dockerfile default.
+# Existing acceptance check now validates the selected Ubuntu default with full model/recovery parity.
+# Security acceptance remains independently required; historical Bookworm failures remain recorded.
 on:
   pull_request:
     paths:
@@ -13,6 +13,10 @@ on:
       - "scripts/security*"
       - "scripts/runtime_inventory.py"
       - "scripts/check_runtime_packaging.py"
+      - "scripts/benchmark_real_concurrency.py"
+      - "scripts/benchmark_retrieval_load.py"
+      - "tests/**"
+      - "evals/operations_vi/**"
       - ".github/workflows/container-base-candidate.yml"
   workflow_dispatch:
 
@@ -23,6 +27,23 @@ jobs:
   base-candidate:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    services:
+      qdrant-source:
+        image: qdrant/qdrant@sha256:688a2aad51c5d5321b475f797ba54d706c712988b80a20d4a56bc70b321f3649
+        ports: ["6333:6333"]
+        options: >-
+          --health-cmd "bash -c ':> /dev/tcp/127.0.0.1/6333'"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+      qdrant-target:
+        image: qdrant/qdrant@sha256:688a2aad51c5d5321b475f797ba54d706c712988b80a20d4a56bc70b321f3649
+        ports: ["6334:6333"]
+        options: >-
+          --health-cmd "bash -c ':> /dev/tcp/127.0.0.1/6333'"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
     steps:
       - uses: actions/checkout@v4
         with:
@@ -30,30 +51,40 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Resolve candidate image digest and build with unchanged Dockerfile
+      - name: Build actual default production Dockerfile from pinned Ubuntu digest
         id: build
         run: |
           set -euo pipefail
-          docker pull python:3.11-slim-bookworm
-          base="$(docker image inspect --format '{{index .RepoDigests 0}}' python:3.11-slim-bookworm)"
-          [[ "$base" =~ ^(python|docker.io/library/python)@sha256:[0-9a-f]{64}$ ]]
+          base="ubuntu@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391"
           printf '%s\n' "$base" > candidate-base.txt
-          docker build --build-arg "PYTHON_BASE=$base" -t ultimate-rag:local .
-          docker run --rm --entrypoint python ultimate-rag:local -c 'import platform, sqlite3, ssl; print(platform.platform()); print(sqlite3.sqlite_version); print(ssl.OPENSSL_VERSION)'
+          docker build --pull -t ultimate-rag:local .
+          docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges --entrypoint python ultimate-rag:local -c 'import os,sys,sqlite3,ssl,ctypes,torch,faiss,fastapi; assert os.getuid()==10001; assert sys.version_info[:2]==(3,12); assert sqlite3.connect(":memory:").execute("select 1").fetchone()==(1,); ctypes.CDLL("libgomp.so.1"); print(sys.version,sqlite3.sqlite_version,ssl.OPENSSL_VERSION,torch.__version__)'
+          docker run --rm --entrypoint dpkg-query ultimate-rag:local -W > candidate-os-packages.txt
           docker image inspect --format '{{.Id}} {{.Size}}' ultimate-rag:local > candidate-image.txt
       - name: Verify all runtime setuptools metadata and bundled wheels
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           set -o pipefail
-          docker run --rm -i --entrypoint python ultimate-rag:local - \
+          docker run --rm -i --entrypoint python ultimate-rag:local - /opt/venv/lib/python3.12 \
             < scripts/check_runtime_packaging.py | tee runtime-packaging.json
       - name: Audit resolved runtime Python dependencies
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
+          set -euo pipefail
           docker run --rm -i --entrypoint /opt/venv/bin/python ultimate-rag:local - \
             < scripts/runtime_inventory.py > runtime-requirements.txt
-          docker run --rm -i --entrypoint /usr/local/bin/python ultimate-rag:local - \
-            < scripts/runtime_inventory.py > runtime-base-requirements.txt
+          # Require the recovery dependencies in the actual audited venv inventory.
+          grep -Eiq '^cryptography==' runtime-requirements.txt
+          grep -Eiq '^httpx==' runtime-requirements.txt
+          docker run --rm --entrypoint /usr/local/bin/python ultimate-rag:local -c 'from importlib.util import find_spec; from importlib.metadata import distributions; from pathlib import Path; assert find_spec("pip") is None; assert not any(p for r in (Path("/usr/lib"),Path("/usr/local/lib")) for pattern in ("setuptools-*.dist-info","setuptools-*.whl","wheel-*.whl","pip-*.whl") for p in r.rglob(pattern)); print(len(list(distributions())))' > candidate-system-distribution-count.txt
+          count="$(cat candidate-system-distribution-count.txt)"
+          if [[ "$count" == 0 ]]; then
+            : > runtime-base-requirements.txt
+          else
+            docker run --rm -i --entrypoint /usr/local/bin/python ultimate-rag:local - \
+              < scripts/runtime_inventory.py > runtime-base-requirements.txt
+            [[ -s runtime-base-requirements.txt ]]
+          fi
           pip install "pip-audit==2.9.0"
           # Preserve both inventories; query upstream torch version for advisories.
           # This does not certify the specific CPU wheel's provenance.
@@ -66,6 +97,10 @@ jobs:
             else
               inventory="runtime-base-requirements.txt"
               report="runtime-base-pip-audit.json"
+            fi
+            if [[ "$scope" == base && "$count" == 0 ]]; then
+              printf '{"dependencies":[],"vulnerabilities":[],"scope":"no system Python distributions; OS packages scanned by Trivy"}\n' > "$report"
+              continue
             fi
             status=0
             pip-audit --no-deps --disable-pip -r "$inventory" -f json -o "$report" || status=$?
@@ -88,18 +123,141 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           bash scripts/security_rootfs_scan.sh ultimate-rag:local "$RUNNER_TEMP/trivy-rootfs.json"
+      - name: Verify both scanner reports identify Ubuntu and contain no HIGH or CRITICAL findings
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          python - "$RUNNER_TEMP/trivy.json" "$RUNNER_TEMP/trivy-rootfs.json" <<'PY'
+          import json, sys
+          from pathlib import Path
+          for name in sys.argv[1:]:
+              report = json.loads(Path(name).read_text())
+              targets = report.get("Results")
+              if not isinstance(targets, list) or not any(
+                  t.get("Class") == "os-pkgs" and t.get("Type") == "ubuntu"
+                  for t in targets
+              ):
+                  raise SystemExit("Missing Ubuntu package inventory")
+              if any(t.get("Vulnerabilities") for t in targets):
+                  raise SystemExit("Scanner findings remain")
+          PY
       - name: Docker Compose production smoke test
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: bash scripts/security_smoke.sh
+      - name: Prepare isolated test harness and writable evidence directories
+        id: harness
+        run: |
+          set -euo pipefail
+          install -d -m 0755 "$RUNNER_TEMP/compat-harness" "$RUNNER_TEMP/compat-host-evidence"
+          sudo install -d -o 10001 -g 10001 -m 0755 "$RUNNER_TEMP/compat-evidence" "$RUNNER_TEMP/compat-hf"
+          python -m pip install --target "$RUNNER_TEMP/compat-harness" "pytest==8.4.2"
+          docker image inspect --format '{{.Id}}' ultimate-rag:local > "$RUNNER_TEMP/compat-image-id.txt"
+          image="$(cat "$RUNNER_TEMP/compat-image-id.txt")"
+          test -w "$RUNNER_TEMP/compat-host-evidence"
+          test ! -w "$RUNNER_TEMP/compat-evidence"
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+            -v "$RUNNER_TEMP/compat-evidence:/evidence" \
+            --entrypoint /opt/venv/bin/python "$image" -c 'import os; from pathlib import Path; assert os.getuid() == 10001; p=Path("/evidence/ownership-probe.txt"); p.write_text("container evidence verified\n"); p.chmod(0o644)'
+          test "$(cat "$RUNNER_TEMP/compat-evidence/ownership-probe.txt")" = "container evidence verified"
+          test "$(stat -c '%u' "$RUNNER_TEMP/compat-evidence/ownership-probe.txt")" = 10001
+          printf '%s\n' "Host and nonroot container evidence ownership verified" > "$RUNNER_TEMP/compat-host-evidence/ownership-check.txt"
+      - name: Preflight recovery imports and test collection inside candidate
+        id: recovery_preflight
+        if: ${{ !cancelled() && steps.harness.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          image="$(cat "$RUNNER_TEMP/compat-image-id.txt")"
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --tmpfs /tmp:rw,nosuid,nodev,size=2g \
+            -e RAG_DISABLE_DOTENV=1 \
+            --entrypoint /opt/venv/bin/python "$image" -c 'import cryptography; from src.core.encrypted_backup import backup_encrypted, restore_encrypted; print("Audited runtime recovery imports verified")'
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --tmpfs /tmp:rw,nosuid,nodev,size=2g \
+            -e RAG_DISABLE_DOTENV=1 -e PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 -e PYTHONPATH=/app:/harness \
+            -e DR_SOURCE_URL=http://127.0.0.1:6333 -e DR_TARGET_URL=http://127.0.0.1:6334 \
+            -v "$PWD/tests:/app/tests:ro" -v "$RUNNER_TEMP/compat-harness:/harness:ro" \
+            --entrypoint /opt/venv/bin/python "$image" -m pytest --collect-only -q -p no:cacheprovider \
+            tests/test_disaster_recovery.py tests/test_encrypted_backup.py tests/test_backup_operations.py | tee "$RUNNER_TEMP/compat-host-evidence/recovery-collection.txt"
+          grep -Eq '^26 tests collected' "$RUNNER_TEMP/compat-host-evidence/recovery-collection.txt"
+      - name: Run unchanged encrypted recovery and backup operations tests inside candidate
+        if: ${{ !cancelled() && steps.recovery_preflight.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          image="$(cat "$RUNNER_TEMP/compat-image-id.txt")"
+          docker run --rm --network host --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --tmpfs /tmp:rw,nosuid,nodev,size=2g \
+            -e RAG_DISABLE_DOTENV=1 -e PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 -e PYTHONPATH=/app:/harness \
+            -e DR_SOURCE_URL=http://127.0.0.1:6333 -e DR_TARGET_URL=http://127.0.0.1:6334 \
+            -e DR_METRICS_PATH=/evidence/recovery-metrics.json \
+            -v "$PWD/tests:/app/tests:ro" -v "$RUNNER_TEMP/compat-harness:/harness:ro" \
+            -v "$RUNNER_TEMP/compat-evidence:/evidence" \
+            --entrypoint /opt/venv/bin/python "$image" -m pytest -v -s -p no:cacheprovider \
+            --junitxml=/evidence/recovery-junit.xml \
+            tests/test_disaster_recovery.py tests/test_encrypted_backup.py tests/test_backup_operations.py
+      - name: Preflight model imports and source fixture inside actual candidate
+        id: model_preflight
+        if: ${{ !cancelled() && steps.harness.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          image="$(cat "$RUNNER_TEMP/compat-image-id.txt")"
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --tmpfs /tmp:rw,nosuid,nodev,size=2g \
+            -e RAG_DISABLE_DOTENV=1 \
+            -v "$PWD/scripts:/app/scripts:ro" -v "$PWD/evals:/app/evals:ro" \
+            -v "$PWD/tests:/app/tests:ro" \
+            --entrypoint /opt/venv/bin/python "$image" -c 'import tests.fakes; from scripts.benchmark_real_concurrency import FIXTURE, validate_fixture; from src.rag.advanced_rag import AdvancedRAG; assert len(validate_fixture(FIXTURE)) == 32; print("Model benchmark imports and 32-case fixture verified")'
+      - name: Run unchanged real BGE-M3 concurrency gate inside candidate
+        if: ${{ !cancelled() && steps.model_preflight.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          image="$(cat "$RUNNER_TEMP/compat-image-id.txt")"
+          docker run --rm --network host --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --tmpfs /tmp:rw,nosuid,nodev,size=2g \
+            -e GITHUB_ACTIONS=true -e RAG_LOAD_TEST_ISOLATED=1 -e RAG_DISABLE_DOTENV=1 \
+            -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 -e MKL_NUM_THREADS=1 \
+            -v "$PWD/scripts:/app/scripts:ro" -v "$PWD/evals:/app/evals:ro" \
+            -v "$PWD/tests:/app/tests:ro" \
+            -v "$RUNNER_TEMP/compat-hf:/app/.cache/huggingface" \
+            -v "$RUNNER_TEMP/compat-evidence:/evidence" \
+            --entrypoint /opt/venv/bin/python "$image" -m scripts.benchmark_real_concurrency --out /evidence/real-concurrency-ab.json
+      - name: Require complete model and recovery evidence
+        run: |
+          set -euo pipefail
+          python - "$RUNNER_TEMP/compat-evidence" <<'PY'
+          import json, sys
+          from pathlib import Path
+          from xml.etree import ElementTree
+          root = Path(sys.argv[1])
+          model = json.loads((root / "real-concurrency-ab.json").read_text())
+          assert model["scope"] == "real_bge_m3_server_concurrency" and model["passed"] is True
+          assert not model["failures"] and len(model["comparisons"]) == 12
+          assert all(row["passed"] for row in model["comparisons"])
+          metrics = json.loads((root / "recovery-metrics.json").read_text())
+          assert metrics["scope"] == "synthetic_two_node" and metrics["status"] == "verified"
+          assert metrics["verified_collections"] == 4
+          suite = ElementTree.parse(root / "recovery-junit.xml").getroot()
+          cases = suite.findall(".//testcase")
+          assert len(cases) == 26
+          assert all(not any(case.find(tag) is not None for tag in ("failure", "error", "skipped")) for case in cases)
+          print("12 model comparisons and 26 recovery tests verified; 4 restored collections")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: integrated-ubuntu-compatibility-evidence
+          path: |
+            ${{ runner.temp }}/compat-evidence/
+            ${{ runner.temp }}/compat-host-evidence/
+            ${{ runner.temp }}/compat-image-id.txt
+          if-no-files-found: warn
       - name: Collect security reports
         if: always()
         run: |
           mkdir -p security-reports
-          for report in candidate-base.txt candidate-image.txt runtime-requirements.txt runtime-base-requirements.txt runtime-audit-requirements.txt runtime-pip-audit.json runtime-base-pip-audit.json runtime-packaging.json "$RUNNER_TEMP/trivy.json" "$RUNNER_TEMP/trivy-rootfs.json"; do
+          for report in candidate-base.txt candidate-image.txt candidate-os-packages.txt candidate-system-distribution-count.txt runtime-requirements.txt runtime-base-requirements.txt runtime-audit-requirements.txt runtime-pip-audit.json runtime-base-pip-audit.json runtime-packaging.json "$RUNNER_TEMP/trivy.json" "$RUNNER_TEMP/trivy-rootfs.json"; do
             if [[ -f "$report" ]]; then cp "$report" security-reports/; fi
           done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: bookworm-candidate-security-reports
+          name: integrated-ubuntu-security-reports
           path: security-reports/
