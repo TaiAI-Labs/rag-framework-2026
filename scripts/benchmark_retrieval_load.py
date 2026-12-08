@@ -88,6 +88,32 @@ def run_level(retriever, cases, workers):
             "peak_client_rss_bytes": peak_rss()}
 
 
+def report_phase_failure(mode, phase, exc):
+    """Metadata-only diagnostic; never log query or exception content."""
+    print("RAG_LOAD_PHASE_FAILURE " + json.dumps({
+        "mode": mode, "phase": phase, "exception": type(exc).__name__,
+        "cause": type(exc.__cause__ or exc.__context__).__name__,
+    }), file=sys.stderr, flush=True)
+
+
+def cleanup_isolated_collection(client, name, store, mode, primary_failed):
+    """Attempt both cleanup actions without masking a failing benchmark body.
+
+    Cleanup failure alone remains a failed worker. No retry or timeout change.
+    """
+    first = None
+    for phase, action in (("delete_collection", lambda: client.delete_collection(name)),
+                          ("close_store", store.close)):
+        try:
+            action()
+        except Exception as exc:
+            report_phase_failure(mode, phase, exc)
+            if first is None:
+                first = exc
+    if first is not None and not primary_failed:
+        raise first
+
+
 def worker(mode, size):
     require_ci()
     os.environ["RAG_DISABLE_DOTENV"] = "1"
@@ -129,14 +155,17 @@ def worker(mode, size):
     if set(routes) != {"short", "lexical", "balanced", "broad"}:
         raise RuntimeError("Missing synthetic route coverage")
     client = store.store.client
+    phase = "ingestion"
     try:
         start = time.perf_counter()
         for offset in range(0, size, 512):
             batch = docs[offset:offset+512]
             store.add_documents(batch, ids=[str(i) for i in range(offset, offset+len(batch))])
+        phase = "corpus_verification"
         if client.count(name, exact=True).count != size:
             raise RuntimeError("Incomplete synthetic corpus")
         ingest_seconds = time.perf_counter() - start
+        phase = "lexical_build"
         start = time.perf_counter()
         retriever = RetrieverManager(store, embeddings=manager, documents=docs, use_hybrid=True)
         build_seconds = time.perf_counter() - start
@@ -144,6 +173,7 @@ def worker(mode, size):
 
         # Diagnose the unchanged workload outside timed measurements.
         # Compare the filtered lexical leader with dense candidate coverage.
+        phase = "route_diagnostics"
         diagnostics = {route: {"queries": 0, "lexical_top1_hits": 0,
                                "strong_lexical_target_hits": 0, "dense_candidate_hits": 0}
                        for route in ROUTES}
@@ -165,6 +195,7 @@ def worker(mode, size):
             dense = store.similarity_search_with_score(question, k=depth, filter={"group": group})
             row["dense_candidate_hits"] += int(any(doc.metadata["source"] == target for doc, _ in dense))
             retriever.hybrid_search(question, k=5, filter={"group": group})
+        phase = "measured_retrieval"
         levels = [run_level(retriever, cases, n) for n in LEVELS]
         return {"mode": mode, "documents": size, "route_counts": routes,
                 "embedding": "synthetic_hash_64d", "ingest_seconds": ingest_seconds,
@@ -172,11 +203,11 @@ def worker(mode, size):
                 "channel_diagnostics": diagnostics,
                 "peak_client_rss_bytes": peak_rss(),
                 "document_cache": wrapped.document_cache_stats() if combined else None}
+    except Exception as exc:
+        report_phase_failure(mode, phase, exc)
+        raise
     finally:
-        try:
-            client.delete_collection(name)
-        finally:
-            store.close()
+        cleanup_isolated_collection(client, name, store, mode, sys.exc_info()[0] is not None)
 
 
 def evaluate_reports(reports, size):
@@ -243,13 +274,16 @@ def main():
                                            capture_output=True, text=True, timeout=1500)
                 if completed.returncode:
                     print(completed.stderr[-8000:], file=sys.stderr)
-                    diagnostics = []
+                    diagnostics, phases = [], []
                     for line in completed.stderr.splitlines():
                         if line.startswith("RAG_LOAD_FAILURE ") and len(diagnostics) < 80:
                             diagnostics.append(json.loads(line.removeprefix("RAG_LOAD_FAILURE ")))
+                        if line.startswith("RAG_LOAD_PHASE_FAILURE ") and len(phases) < 16:
+                            phases.append(json.loads(line.removeprefix("RAG_LOAD_PHASE_FAILURE ")))
                     report["failures"].append({"mode": mode, "reason": "worker_failed",
                                                "returncode": completed.returncode,
-                                               "request_diagnostics": diagnostics})
+                                               "request_diagnostics": diagnostics,
+                                               "phase_diagnostics": phases})
                     raise RuntimeError("Load worker failed")
                 reports[mode] = json.loads(completed.stdout.strip().splitlines()[-1])
             except subprocess.TimeoutExpired:
