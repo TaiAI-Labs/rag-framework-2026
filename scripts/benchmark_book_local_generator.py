@@ -199,6 +199,8 @@ def run(report):
             }
             from scripts.book_budget_selection_challenge import run_budget_comparison
             report["budgeted_lexical_comparison"] = run_budget_comparison(model.count_units)
+            from scripts.book_partition_selection_challenge import run_partition_comparison
+            report["partitioned_budget_comparison"] = run_partition_comparison(model.count_units)
             report["peak_rss_bytes"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss*1024
     finalize_acceptance(report, len(cases))
 

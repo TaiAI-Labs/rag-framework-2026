@@ -28,13 +28,18 @@ NEW_TOPICS = (
 CAPS = (64, 128, 256)
 
 
-def run_budget_comparison(count_units):
-    """72 matched attempts, fixed budgets, no new neural inference."""
+DATASETS = (("known", TOPICS), ("prior_fresh", FRESH_TOPICS), ("new_authored", NEW_TOPICS))
+SELECTORS = (("lexical", LexicalSelection), ("budgeted", BudgetedLexicalSelection))
+
+
+def run_budget_comparison(count_units, *, datasets=DATASETS, selectors=SELECTORS):
+    """Matched attempts, fixed budgets, no new neural inference."""
     rows = []
-    for dataset, topics in (("known", TOPICS), ("prior_fresh", FRESH_TOPICS), ("new_authored", NEW_TOPICS)):
+    expected = sum(len(list(fixtures(topics))) for _, topics in datasets) * len(CAPS) * len(selectors)
+    for dataset, topics in datasets:
         for chapter, important in fixtures(topics):
             for cap in CAPS:
-                for name, factory in (("lexical", LexicalSelection), ("budgeted", BudgetedLexicalSelection)):
+                for name, factory in selectors:
                     selector = factory(count_units)
                     row = {"dataset": dataset, "id": chapter.key, "cap": cap, "selector": name,
                            "valid": False, "hits": 0, "output_units": None}
@@ -64,9 +69,9 @@ def run_budget_comparison(count_units):
                     row["elapsed_ms"] = (perf_counter() - start) * 1000
                     rows.append(row)
     summaries = []
-    for dataset in ("known", "prior_fresh", "new_authored"):
+    for dataset, _ in datasets:
         for cap in CAPS:
-            for selector in ("lexical", "budgeted"):
+            for selector, _ in selectors:
                 group = [row for row in rows if (row["dataset"], row["cap"], row["selector"])
                          == (dataset, cap, selector)]
                 summaries.append({"dataset": dataset, "cap": cap, "selector": selector,
@@ -76,6 +81,6 @@ def run_budget_comparison(count_units):
                                   "output_units_total": sum(row["output_units"] or 0 for row in group),
                                   "elapsed_ms_total": sum(row["elapsed_ms"] for row in group)})
     return {"scope": "authored_matched_extractive_budget_diagnostic",
-            "complete": len(rows) == 72,
+            "complete": len(rows) == expected,
             "model_inference": False, "semantic_verified": False,
             "production_approved": False, "rows": rows, "summaries": summaries}

@@ -21,6 +21,9 @@ class BudgetedLexicalSelection:
         self.count_units = count_units
         self.last_quarantined_ids = ()
 
+    def _rank(self, payload):
+        return rank_safe_sentences(payload)
+
     def __call__(self, request, max_output_units):
         self.last_quarantined_ids = ()
         if not isinstance(request, str) or not 0 < len(request) <= 65536:
@@ -32,7 +35,7 @@ class BudgetedLexicalSelection:
         rows, cap = data["source_sentences"], data["max_claims"]
         if not 1 <= len(rows) <= MAX_SOURCE_IDS or not 1 <= cap <= MAX_SELECTED_IDS:
             raise ValueError("Invalid lexical selection budget")
-        shortlist = rank_safe_sentences(payload)
+        shortlist = self._rank(payload)
         preferred = set(shortlist)
         # If every preferred excerpt fits, it is already optimal for the
         # shortlist-coverage objective. Ranking has removed exact duplicates.
