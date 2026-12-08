@@ -6,6 +6,7 @@ on:
       - "src/**"
       - "scripts/benchmark_retrieval_load.py"
       - "tests/test_combined_retrieval_transaction.py"
+      - "tests/test_retrieval_load_gate.py"
       - ".github/workflows/retrieval-load.yml"
   workflow_dispatch:
 
@@ -52,7 +53,7 @@ jobs:
           cache-dependency-path: pyproject.toml
       - run: pip install -e ".[dev,api,qdrant,monitoring]"
       - name: Combined transactional reader and writer regression
-        run: python -m pytest -v tests/test_combined_retrieval_transaction.py
+        run: python -m pytest -v tests/test_combined_retrieval_transaction.py tests/test_retrieval_load_gate.py
       - name: Isolated synthetic server retrieval benchmark
         run: python -m scripts.benchmark_retrieval_load --documents ${{ matrix.documents }} --out load-${{ matrix.documents }}.json
       - uses: actions/upload-artifact@v4

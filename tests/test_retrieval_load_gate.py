@@ -1,6 +1,10 @@
 from copy import deepcopy
 
-from scripts.benchmark_retrieval_load import LEVELS, MODES, ROUTES, evaluate_reports
+import pytest
+
+from scripts.benchmark_retrieval_load import (
+    LEVELS, MODES, ROUTES, evaluate_reports, parse_worker_failure, worker_lifecycle,
+)
 
 
 def make_reports():
@@ -32,7 +36,6 @@ def test_original_failure_remains_visible_and_guarded_has_strict_gate():
 
 def test_load_error_is_logged_and_not_retried(capsys):
     import json
-    import pytest
     from scripts.benchmark_retrieval_load import run_level
 
     class FailingRetriever:
@@ -51,3 +54,73 @@ def test_load_error_is_logged_and_not_retried(capsys):
     assert "private text" not in line
     row = json.loads(line.removeprefix("RAG_LOAD_FAILURE "))
     assert row["workers"] == 1 and row["exception"] == "OSError"
+
+
+
+class CleanupProbe:
+    def __init__(self, delete_error=None, close_error=None):
+        self.calls = []
+        self.delete_error, self.close_error = delete_error, close_error
+
+    def delete_collection(self, name):
+        self.calls.append(("delete", name))
+        if self.delete_error:
+            raise self.delete_error
+
+    def close(self):
+        self.calls.append(("close",))
+        if self.close_error:
+            raise self.close_error
+
+
+def test_lifecycle_success_has_no_failure_diagnostics(capsys):
+    probe = CleanupProbe()
+    with worker_lifecycle(probe, probe, "isolated") as state:
+        state["report"] = {"mode": "legacy"}
+    assert probe.calls == [("delete", "isolated"), ("close",)]
+    assert capsys.readouterr().err == ""
+
+
+def test_lifecycle_preserves_primary_and_reports_both_cleanup_failures(capsys):
+    probe = CleanupProbe(TimeoutError("private delete text"), OSError("private close text"))
+    primary = ValueError("private primary text")
+    with pytest.raises(ValueError) as info:
+        with worker_lifecycle(probe, probe, "isolated") as state:
+            state["phase"] = "query_level_20"
+            raise primary
+    assert info.value is primary
+    assert probe.calls == [("delete", "isolated"), ("close",)]
+    stderr = capsys.readouterr().err
+    assert "private" not in stderr
+    row = parse_worker_failure(stderr, "combined_guarded", 10000, 1)
+    assert [d["phase"] for d in row["phase_diagnostics"]] == [
+        "query_level_20", "delete_collection", "close_store"]
+    assert "completed_measurement" not in row
+
+
+@pytest.mark.parametrize("delete_fails", [True, False])
+def test_completed_measurement_retained_but_cleanup_failure_still_raises(capsys, delete_fails):
+    error = TimeoutError("cleanup")
+    probe = CleanupProbe(error if delete_fails else None, None if delete_fails else error)
+    measurement = {"mode": "combined_guarded", "documents": 10000,
+                   "levels": [{"workers": n} for n in LEVELS]}
+    with pytest.raises(TimeoutError) as info:
+        with worker_lifecycle(probe, probe, "isolated") as state:
+            state["report"] = measurement
+    assert info.value is error
+    assert probe.calls == [("delete", "isolated"), ("close",)]
+    row = parse_worker_failure(capsys.readouterr().err, "combined_guarded", 10000, 1)
+    assert row["reason"] == "worker_failed" and row["returncode"] == 1
+    assert row["completed_measurement"] == measurement
+    assert row["phase_diagnostics"][0]["phase"] == (
+        "delete_collection" if delete_fails else "close_store")
+
+
+def test_partial_measurement_cannot_be_relabelled_as_completed(capsys):
+    probe = CleanupProbe(TimeoutError())
+    with pytest.raises(TimeoutError):
+        with worker_lifecycle(probe, probe, "isolated") as state:
+            state["report"] = {"mode": "combined_guarded", "documents": 10000,
+                               "levels": [{"workers": 1}]}
+    with pytest.raises(ValueError, match="coverage"):
+        parse_worker_failure(capsys.readouterr().err, "combined_guarded", 10000, 1)
