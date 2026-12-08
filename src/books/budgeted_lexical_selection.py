@@ -32,7 +32,17 @@ class BudgetedLexicalSelection:
         rows, cap = data["source_sentences"], data["max_claims"]
         if not 1 <= len(rows) <= MAX_SOURCE_IDS or not 1 <= cap <= MAX_SELECTED_IDS:
             raise ValueError("Invalid lexical selection budget")
-        preferred = set(rank_safe_sentences(payload))
+        shortlist = rank_safe_sentences(payload)
+        preferred = set(shortlist)
+        # If every preferred excerpt fits, it is already optimal for the
+        # shortlist-coverage objective. Ranking has removed exact duplicates.
+        raw = render_selected_claims(payload, shortlist)
+        units = self.count_units(raw)
+        if type(units) is not int or units < 1:
+            raise ValueError("Invalid rendered unit count")
+        if units <= max_output_units:
+            return validate_quarantined_completion(request, raw, self.last_quarantined_ids,
+                                                   reject_placeholder=True)
         texts = {row["id"]: row["text"].strip() for row in rows}
         best = None
         for size in range(1, min(cap, len(rows)) + 1):

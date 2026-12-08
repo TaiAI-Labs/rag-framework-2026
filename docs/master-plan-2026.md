@@ -1,11 +1,11 @@
-# Master Plan — 2026-12-07
+# Master Plan — 2026-12-08
 
 Goal: source-grounded Vietnamese/multilingual retrieval, deep reading, book review and cross-book synthesis, with durable data, bounded execution and explicit acceptance.
 
 | Phase | Work | Status |
 |---|---|---|
 | Core | Recovery, transactional index, retrieval 2.0, real concurrent retrieval, mixed read/write, Knowledge Library 2.0 | Existing benchmark passes |
-| Core | Qdrant transport | Latest workflow PASS on db66a2e; intermittent transport unresolved |
+| Core | Qdrant transport | Latest workflow PASS on 8259625; intermittent transport unresolved |
 | Core | Benchmark cache / selective executor | Continued acceptance |
 | Book | Hierarchical semantic, compression, verification, fidelity, quarantine, real-book suite | Existing CI evidence; real-book semantic acceptance incomplete |
 | Book | Multi-level summary, deep reading, critical review, multi-book, argument map, cross-book relations | Integrated tests pass |
@@ -19,15 +19,15 @@ Goal: source-grounded Vietnamese/multilingual retrieval, deep reading, book revi
 | Book | Disk graph query Phase 2C | 4/4 integrated tests pass |
 | Book | Graph crash recovery | 4/4 integrated tests pass |
 | Book | Graph scale | 64/256 nodes benchmark integrated and workflow passes |
-| Core | Sustained mixed read/write | Workflow PASS on db66a2e; intermittent timeout unresolved |
-| Book | Budget-aware extractive selection | 5/5 integrated tests pass; quality evaluation pending |
+| Core | Sustained mixed read/write | Workflow PASS on 8259625; intermittent timeout unresolved |
+| Book | Budget-aware extractive selection | 5/5 integrated tests pass; fast path and actual-tokenizer budget A/B pending |
 | Reasoning | Automatic entity extraction | Leading conditional correction accepted; integrated suite green |
 | Reasoning | Relation inference, cross-book synthesis, deep review generation | Not implemented |
 | Reasoning | Multilingual NLI | Baseline 27/36; clause 31/36; relevance 31/36, one false entailment; MiniLM rejected: 16/36, 9 false entailments on V2 |
 | Reasoning | Router | 50/64; balanced 4/16; numeric location regression accepted, no quality gain |
 | Reasoning | Local generation | Failed gate |
 | Reasoning | Alternative NLI 2mil7 | V3 31/36, 3 false accepts; V2 27/36, 1 false accept; rejected for production |
-| Production | Static analysis | B615 cleared on db66a2e; six B608 findings in graph queries; fixed SQL implementation pending CI |
+| Production | Static analysis | PASS on 8259625; Bandit 0 findings, B615/B608 cleared |
 | Production | Container security, historical secret review | Failed gates; seven historical Gitleaks findings, working tree clean |
 | Production | Acceptance | Blocked; PR draft, no merge |
 
@@ -79,3 +79,6 @@ Candidate fixture preflight correction: replace two domains that overlapped the 
 
 ## db66a2e acceptance and graph SQL hardening
 19 completed, 14 passed, 5 failed. Python 3.12 1216 passed, 1 skipped, 16 subtests; long-form 353 passed. Six new NLI manifest tests pass; actual V3 31/36, 3 false accepts and V2 27/36, 1 false accept unchanged. Security run 47856052178: no B615 findings remain; six B608 medium/medium findings in graph RAM/disk query construction; seven historical Gitleaks findings and current files clean. Correct prior static analysis reporting: B615 count was not the total graph SQL findings. Existing SQL concatenation used fixed scope fragments or bounded placeholders, not established exploitable injection. Replace with literal parameterized SQL for seeds and neighbor expansion in both sessions; RAM edges use indexed source probes, filter target membership, sort original ordinal; no user string interpolation. Four synthetic filter regressions exercise both sessions, source parity, unknown phrase rejection and slot integrity. Existing exact parity, rollback, scale and writer contention benchmarks remain unchanged. No scanner suppression, no gate relaxation, no merge. New query performance unverified; compare existing A/B and scale reports. P0: static-analysis acceptance, historical secret owner review, container remediation, NLI independent reviewed dataset, Router and local generation quality. Production blocked.
+
+## 8259625 acceptance and real-tokenizer extractive budget comparison
+19 completed, 14 passed, 5 failed. Python 3.12 1220 passed, 1 skipped, 16 subtests; long-form 357 passed. Bandit zero findings, static analysis PASS; all four SQL regressions and graph parity/scale/recovery workflow PASS. Security still fails seven historical Gitleaks findings (current files clean) and container scans. Local generation quarantine_select 4/4 pilot, 3/4 holdout (benign heading omitted), model compression 6/12 vs first-k 6/12 and existing lexical 9/12; lexical-global 8/12 known and 10/12 prior fresh vs existing lexical 9/12 and 12/12 respectively; six matrix jobs fail. Preserve gates and quarantine. Budget-aware lexical fast path returns exact preferred shortlist when it fits, avoiding exhaustive enumeration; fall back to existing bounded subset search only when over budget. Add matched diagnostic using same real Qwen tokenizer without additional neural inference: 12 authored windows (known, prior fresh, new authored), caps 64/128/256, two selectors, 72 attempts, exact evidence, valid coverage, hits, serialized token count and elapsed time. Three new tests (one fast path, two diagnostic). Existing local-generator and long-form workflows only; report separate from original generation verdict. No new semantic or quality approval; no claim of independent human review. P0: local generation, balanced reasoning, independently reviewed NLI, historical secret review and container; transport root cause still unresolved. No merge, no suppression or gate relaxation.

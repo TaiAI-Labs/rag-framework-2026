@@ -38,3 +38,16 @@ def test_exact_shortlist_preserved_when_budget_allows():
     from src.books.lexical_selection import LexicalSelection
     raw = request(["Sách khô.", "Kho sạch.", "Trời mưa."], cap=2)
     assert BudgetedLexicalSelection(len)(raw, 1024) == LexicalSelection(len)(raw, 1024)
+
+
+def test_fitting_shortlist_uses_one_budget_measurement():
+    calls = []
+
+    def counter(text):
+        calls.append(text)
+        return len(text)
+
+    raw = request(["Sách khô.", "Kho sạch.", "Trời mưa."], cap=2)
+    result = BudgetedLexicalSelection(counter)(raw, 1024)
+    assert calls == [result]
+    assert len(json.loads(result)["claims"]) == 2

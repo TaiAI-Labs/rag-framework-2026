@@ -197,6 +197,8 @@ def run(report):
                                                 topics=FRESH_TOPICS, candidate_key="lexical_global"),
                 "production_approved": False,
             }
+            from scripts.book_budget_selection_challenge import run_budget_comparison
+            report["budgeted_lexical_comparison"] = run_budget_comparison(model.count_units)
             report["peak_rss_bytes"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss*1024
     finalize_acceptance(report, len(cases))
 
