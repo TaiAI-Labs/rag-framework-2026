@@ -77,6 +77,8 @@ def score(ids, important):
 
 
 def aggregate(rows, *, topics=TOPICS, candidate_key="model"):
+    if candidate_key in {"first_k", "lexical"}:
+        raise ValueError("Candidate key collides with baseline")
     expected = {c.key for c, _ in fixtures(topics)}
     complete = len(rows) == len(expected) and {r["id"] for r in rows} == expected
     valid = complete and all(r.get("valid") is True for r in rows)
@@ -90,6 +92,8 @@ def aggregate(rows, *, topics=TOPICS, candidate_key="model"):
 
 
 def run_challenge(model, generator_id, *, topics=TOPICS, candidate_key="model"):
+    if candidate_key in {"first_k", "lexical"}:
+        raise ValueError("Candidate key collides with baseline")
     rows = []
     for chapter, important in fixtures(topics):
         spans = _spans(chapter, digest(chapter.text))
