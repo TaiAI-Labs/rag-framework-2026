@@ -15,10 +15,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends build-essential
     && rm -rf /var/lib/apt/lists/*
 RUN python3 -m venv /opt/venv
 ENV PATH="/opt/venv/bin:${PATH}"
-COPY requirements.txt ./
+COPY requirements.txt pyproject.toml ./
+# Recovery is a declared optional dependency group; include it in this candidate only.
+RUN python -c 'import tomllib; from pathlib import Path; p=tomllib.loads(Path("pyproject.toml").read_text()); print(*p["project"]["optional-dependencies"]["recovery"], sep="\n")' > /tmp/recovery-requirements.txt
 RUN pip install --upgrade "pip>=26.3" "setuptools>=78.1.1" "wheel>=0.46.2" \
     && pip install torch --index-url https://download.pytorch.org/whl/cpu \
-    && pip install -r requirements.txt && pip check && python -m pip uninstall -y pip
+    && pip install -r requirements.txt -r /tmp/recovery-requirements.txt && pip check && python -m pip uninstall -y pip
 
 FROM base AS runtime
 RUN useradd --uid 10001 --create-home --shell /usr/sbin/nologin appuser
