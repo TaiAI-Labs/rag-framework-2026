@@ -178,6 +178,8 @@ def aggregate(reports, dataset="regression"):
             "decoder": DECODER, "dataset": dataset, "passed": passed,
             "fixture_digest": expected_digest, "failure_stages": failure_stages,
             "reader_rank_attribution": summarize_reader_ranks(rows),
+            "packed_reader_pilot": next((r["packed_reader_pilot"] for r in reports
+                                         if r.get("shard") == 0 and "packed_reader_pilot" in r), None),
             "joint_dev_digest": dev_digest, "joint_counterfactual": joint_result,
             "typed_dev_digest": typed_digest, "typed_counterfactual": typed_result,
             "errors": errors, "asset_manifests": manifests[0] if manifests else {},

@@ -5,7 +5,7 @@ Goal: source-grounded Vietnamese/multilingual retrieval, deep reading, book revi
 | Phase | Work | Status |
 |---|---|---|
 | Core | Recovery, transactional index, retrieval 2.0, real concurrent retrieval, mixed read/write, Knowledge Library 2.0 | Existing benchmark passes |
-| Core | Qdrant transport | Latest A/B and retrieval 10k/50k/100k PASS on e9ce6c6; intermittent transport root cause unresolved |
+| Core | Qdrant transport | Latest A/B and retrieval 10k/50k/100k PASS on fdb1d8a; intermittent transport root cause unresolved |
 | Core | Benchmark cache / selective executor | Continued acceptance |
 | Book | Hierarchical semantic, compression, verification, fidelity, quarantine, real-book suite | Existing CI evidence; real-book semantic acceptance incomplete |
 | Book | Multi-level summary, deep reading, critical review, multi-book, argument map, cross-book relations | Integrated tests pass |
@@ -19,18 +19,18 @@ Goal: source-grounded Vietnamese/multilingual retrieval, deep reading, book revi
 | Book | Disk graph query Phase 2C | 4/4 integrated tests pass |
 | Book | Graph crash recovery | 4/4 integrated tests pass |
 | Book | Graph scale | 64/256 nodes benchmark integrated and workflow passes |
-| Core | Sustained mixed read/write | Workflow PASS on e9ce6c6; intermittent timeout unresolved |
+| Core | Sustained mixed read/write | Workflow PASS on fdb1d8a; intermittent timeout unresolved |
 | Book | Budget-aware extractive selection | 6/6 selector tests pass; real-tokenizer 36/36 valid vs 30/36 lexical; section-aware A/B 122/144 vs 106/144; private review protocol 8/8 tests pass; independent labels still needed |
 | Reasoning | Automatic entity extraction | Leading conditional correction accepted; integrated suite green |
 | Reasoning | Cross-book entity resolution | Reviewed literal-pair pilot 12/12 synthetic tests PASS; no automatic merging or semantic certification |
 | Reasoning | Relation inference, cross-book synthesis, deep review generation | Not implemented |
 | Reasoning | Multilingual NLI | Baseline 27/36; clause 31/36; relevance 31/36, one false entailment; MiniLM rejected: 16/36, 9 false entailments on V2 |
-| Reasoning | Router | 50/64; balanced 4/16, 20/20 negatives, zero wrong successful; post-dispatch rank attribution pending CI |
+| Reasoning | Router | 50/64; balanced 4/16, 20/20 negatives, zero wrong successful; rank attribution 12/12 failures diagnosed; packed-context QA pilot pending |
 | Reasoning | Local generation | 64-token Qwen 4/4 valid, 5/12 important hits vs 8/12 each matched lexical method; gate failed |
-| Core | Standard CI | e9ce6c6: 1271 passed, 1 skipped; all supported Python jobs pass |
+| Core | Standard CI | fdb1d8a: 1281 passed, 1 skipped; all supported Python jobs pass |
 | Book | Duplicate-safe constrained decoder / matched budget diagnostic | Six new tests pass; matched 64-token diagnostic complete; both lexical methods 8/8 feasible hits, Qwen 5/8 |
 | Reasoning | Alternative NLI 2mil7 | V3 31/36, 3 false accepts; V2 27/36, 1 false accept; rejected for production |
-| Production | Static analysis | PASS on e9ce6c6; Bandit 0 findings |
+| Production | Static analysis | PASS on fdb1d8a; Bandit 0 findings |
 | Production | Historical secret inventory | Integrated CI report verified, 7 historical / 0 current, 7 locators, owner adjudication pending |
 | Production | Container security, historical secret review | Failed gates; no exceptions or history rewrite |
 | Production | Acceptance | Blocked; PR draft, no merge |
@@ -116,3 +116,6 @@ On accepted 0214e54 local generation run 47992934243, direct matched comparison 
 
 ## e9ce6c6 acceptance and balanced reader rank attribution
 19 complete, 14 pass, 5 fail. Standard Python 3.12 1271 passed, 1 skipped, 3 warnings, 16 subtests; all versions and lint pass; long-form 411 passed. Five new retrieval lifecycle tests pass; retrieval 48018601259 all 3 sizes PASS, sustained and Qdrant A/B PASS; intermittent transport root cause not established. Bandit 0 findings. Router 48018601044 all 12 real generation shards pass, three aggregates fail: regression 25/32, holdout 13/16, attribute 12/16; short 16/16 lexical 16/16 balanced 4/16 broad 14/16; 20/20 negative abstentions, zero wrong successful. Add authored-only post-dispatch reader rank diagnostic mapping exact expected-source single-sentence gold fragments to existing score IDs, classify gold threshold deficits, nongold top rank and QA ambiguity, count negative qualification; report unsupported or missing cases explicitly. Ten synthetic tests, existing workflow only, zero new inference or model assets, no runtime/threshold/gate change. This is failure attribution, not quality recovery. Keep all P0 blockers and independent source review outstanding. No merge or production approval.
+
+## fdb1d8a acceptance and packed-context reader pilot
+19 completed, 14 passed, 5 failed. Python 3.12 1281 passed, 1 skipped, 3 warnings, 16 subtests; all Python versions and lint pass; long-form 411 passed; Bandit zero findings. Retrieval 48024662270, sustained and Qdrant A/B PASS. Router 48024662551 twelve inference shards completed, three quality aggregates fail: 50/64 positives, balanced 4/16, 20/20 negative abstention, zero wrong accepted. Ten rank attribution tests pass. All 12 failed balanced cases contain exact single-sentence gold. Semantic gold rank 1 in 10/12, QA 4/12, both top gold 3/12. QA gold below threshold 8/12 and semantic 5/12; 6/16 reader-routed negatives semantic top qualifies, 3/16 QA top qualifies. Avoid lowering existing thresholds or tuning exposed acceptance cases. Implement new paired packed-context QA pilot with the locked current reader, two source orderings and exact unique single-sentence span binding, minimum margin, dev-only negative ceiling (including wrong positive selections), 4 development and 4 disjoint evaluation domains, 16 authored groups, 80 encoded pairs once in existing regression shard 0. Nine synthetic tests. Separate screen requires 3/4 or better positives, 4/4 nulls, zero wrong and improvement over pairwise. No runtime/quality gate change, no model download or workflow definition added. Independent human review still outstanding; no promotion. Other P0 blockers unchanged. No merge or production approval.
