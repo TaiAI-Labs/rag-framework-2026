@@ -1,8 +1,8 @@
-name: Ubuntu runtime compatibility and recovery acceptance V3
+name: Ubuntu runtime compatibility and recovery acceptance V4
 # Exploratory gate only. Original production and release gates unchanged.
 on:
   push:
-    branches: [experiments/container-ubuntu-compatibility-v3]
+    branches: [experiments/container-ubuntu-compatibility-v4]
 permissions:
   contents: read
 
@@ -130,10 +130,19 @@ jobs:
         id: harness
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/compat-harness" "$RUNNER_TEMP/compat-evidence" "$RUNNER_TEMP/compat-hf"
+          install -d -m 0755 "$RUNNER_TEMP/compat-harness" "$RUNNER_TEMP/compat-host-evidence"
+          sudo install -d -o 10001 -g 10001 -m 0755 "$RUNNER_TEMP/compat-evidence" "$RUNNER_TEMP/compat-hf"
           python -m pip install --target "$RUNNER_TEMP/compat-harness" "pytest==8.4.2"
-          sudo chown -R 10001:10001 "$RUNNER_TEMP/compat-evidence" "$RUNNER_TEMP/compat-hf"
           docker image inspect --format '{{.Id}}' ultimate-rag:local > "$RUNNER_TEMP/compat-image-id.txt"
+          image="$(cat "$RUNNER_TEMP/compat-image-id.txt")"
+          test -w "$RUNNER_TEMP/compat-host-evidence"
+          test ! -w "$RUNNER_TEMP/compat-evidence"
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+            -v "$RUNNER_TEMP/compat-evidence:/evidence" \
+            --entrypoint /opt/venv/bin/python "$image" -c 'import os; from pathlib import Path; assert os.getuid() == 10001; p=Path("/evidence/ownership-probe.txt"); p.write_text("container evidence verified\n"); p.chmod(0o644)'
+          test "$(cat "$RUNNER_TEMP/compat-evidence/ownership-probe.txt")" = "container evidence verified"
+          test "$(stat -c '%u' "$RUNNER_TEMP/compat-evidence/ownership-probe.txt")" = 10001
+          printf '%s\n' "Host and nonroot container evidence ownership verified" > "$RUNNER_TEMP/compat-host-evidence/ownership-check.txt"
       - name: Preflight recovery imports and test collection inside candidate
         id: recovery_preflight
         if: ${{ !cancelled() && steps.harness.outcome == 'success' }}
@@ -150,8 +159,23 @@ jobs:
             -e DR_SOURCE_URL=http://127.0.0.1:6333 -e DR_TARGET_URL=http://127.0.0.1:6334 \
             -v "$PWD/tests:/app/tests:ro" -v "$RUNNER_TEMP/compat-harness:/harness:ro" \
             --entrypoint /opt/venv/bin/python "$image" -m pytest --collect-only -q -p no:cacheprovider \
-            tests/test_disaster_recovery.py tests/test_encrypted_backup.py tests/test_backup_operations.py | tee "$RUNNER_TEMP/compat-evidence/recovery-collection.txt"
-          grep -Eq '^26 tests collected' "$RUNNER_TEMP/compat-evidence/recovery-collection.txt"
+            tests/test_disaster_recovery.py tests/test_encrypted_backup.py tests/test_backup_operations.py | tee "$RUNNER_TEMP/compat-host-evidence/recovery-collection.txt"
+          grep -Eq '^26 tests collected' "$RUNNER_TEMP/compat-host-evidence/recovery-collection.txt"
+      - name: Run unchanged encrypted recovery and backup operations tests inside candidate
+        if: ${{ !cancelled() && steps.recovery_preflight.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          image="$(cat "$RUNNER_TEMP/compat-image-id.txt")"
+          docker run --rm --network host --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --tmpfs /tmp:rw,nosuid,nodev,size=2g \
+            -e RAG_DISABLE_DOTENV=1 -e PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 -e PYTHONPATH=/app:/harness \
+            -e DR_SOURCE_URL=http://127.0.0.1:6333 -e DR_TARGET_URL=http://127.0.0.1:6334 \
+            -e DR_METRICS_PATH=/evidence/recovery-metrics.json \
+            -v "$PWD/tests:/app/tests:ro" -v "$RUNNER_TEMP/compat-harness:/harness:ro" \
+            -v "$RUNNER_TEMP/compat-evidence:/evidence" \
+            --entrypoint /opt/venv/bin/python "$image" -m pytest -v -s -p no:cacheprovider \
+            --junitxml=/evidence/recovery-junit.xml \
+            tests/test_disaster_recovery.py tests/test_encrypted_backup.py tests/test_backup_operations.py
       - name: Preflight model imports and source fixture inside actual candidate
         id: model_preflight
         if: ${{ !cancelled() && steps.harness.outcome == 'success' }}
@@ -178,21 +202,6 @@ jobs:
             -v "$RUNNER_TEMP/compat-hf:/app/.cache/huggingface" \
             -v "$RUNNER_TEMP/compat-evidence:/evidence" \
             --entrypoint /opt/venv/bin/python "$image" -m scripts.benchmark_real_concurrency --out /evidence/real-concurrency-ab.json
-      - name: Run unchanged encrypted recovery and backup operations tests inside candidate
-        if: ${{ !cancelled() && steps.recovery_preflight.outcome == 'success' }}
-        run: |
-          set -euo pipefail
-          image="$(cat "$RUNNER_TEMP/compat-image-id.txt")"
-          docker run --rm --network host --read-only --cap-drop ALL --security-opt no-new-privileges \
-            --tmpfs /tmp:rw,nosuid,nodev,size=2g \
-            -e RAG_DISABLE_DOTENV=1 -e PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 -e PYTHONPATH=/app:/harness \
-            -e DR_SOURCE_URL=http://127.0.0.1:6333 -e DR_TARGET_URL=http://127.0.0.1:6334 \
-            -e DR_METRICS_PATH=/evidence/recovery-metrics.json \
-            -v "$PWD/tests:/app/tests:ro" -v "$RUNNER_TEMP/compat-harness:/harness:ro" \
-            -v "$RUNNER_TEMP/compat-evidence:/evidence" \
-            --entrypoint /opt/venv/bin/python "$image" -m pytest -v -s -p no:cacheprovider \
-            --junitxml=/evidence/recovery-junit.xml \
-            tests/test_disaster_recovery.py tests/test_encrypted_backup.py tests/test_backup_operations.py
       - name: Require complete model and recovery evidence
         run: |
           set -euo pipefail
@@ -217,9 +226,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ubuntu-runtime-compatibility-v3-evidence
+          name: ubuntu-runtime-compatibility-v4-evidence
           path: |
             ${{ runner.temp }}/compat-evidence/
+            ${{ runner.temp }}/compat-host-evidence/
             ${{ runner.temp }}/compat-image-id.txt
           if-no-files-found: warn
       - name: Collect security reports
