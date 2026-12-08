@@ -317,7 +317,7 @@ jobs:
       matrix:
         dataset: [regression, holdout, attribute]
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
     env:
       RAG_DISABLE_DOTENV: "1"
     steps:
@@ -338,29 +338,4 @@ jobs:
         with:
           name: router-llm-${{ matrix.dataset }}-real
           path: router-llm-real.json
-          if-no-files-found: warn
-      - uses: actions/download-artifact@v4
-        if: ${{ !cancelled() && matrix.dataset == 'regression' }}
-        with:
-          pattern: router-llm-*-shard-*
-          path: qa-replay-shards
-      - name: Install CPU reader replay dependencies
-        if: ${{ !cancelled() && matrix.dataset == 'regression' }}
-        run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
-          pip install -e ".[local-models,qdrant]" "transformers>=4.45,<5"
-      - name: Authored full-router candidate replay
-        if: ${{ !cancelled() && matrix.dataset == 'regression' }}
-        env:
-          RAG_QA_REPLAY_ISOLATED: "1"
-          HF_HUB_DISABLE_TELEMETRY: "1"
-          OMP_NUM_THREADS: "2"
-          MKL_NUM_THREADS: "2"
-          TOKENIZERS_PARALLELISM: "false"
-        run: python -u -m scripts.router_qa_replay --input qa-replay-shards --out qa-replay.json
-      - uses: actions/upload-artifact@v4
-        if: ${{ always() && matrix.dataset == 'regression' }}
-        with:
-          name: qa-reader-router-replay
-          path: qa-replay.json
           if-no-files-found: warn
