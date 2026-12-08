@@ -5,7 +5,7 @@ Goal: source-grounded Vietnamese/multilingual retrieval, deep reading, book revi
 | Phase | Work | Status |
 |---|---|---|
 | Core | Recovery, transactional index, retrieval 2.0, real concurrent retrieval, mixed read/write, Knowledge Library 2.0 | Existing benchmark passes |
-| Core | Qdrant transport | Latest A/B and retrieval 10k/50k/100k PASS on 346c84a; intermittent transport root cause unresolved |
+| Core | Qdrant transport | Latest A/B and retrieval 10k/50k/100k PASS on 368fdfe; intermittent transport root cause unresolved |
 | Core | Benchmark cache / selective executor | Continued acceptance |
 | Book | Hierarchical semantic, compression, verification, fidelity, quarantine, real-book suite | Existing CI evidence; real-book semantic acceptance incomplete |
 | Book | Multi-level summary, deep reading, critical review, multi-book, argument map, cross-book relations | Integrated tests pass |
@@ -19,20 +19,21 @@ Goal: source-grounded Vietnamese/multilingual retrieval, deep reading, book revi
 | Book | Disk graph query Phase 2C | 4/4 integrated tests pass |
 | Book | Graph crash recovery | 4/4 integrated tests pass |
 | Book | Graph scale | 64/256 nodes benchmark integrated and workflow passes |
-| Core | Sustained mixed read/write | Workflow PASS on 346c84a; intermittent timeout unresolved |
+| Core | Sustained mixed read/write | Workflow PASS on 368fdfe; intermittent timeout unresolved |
 | Book | Budget-aware extractive selection | 6/6 selector tests pass; real-tokenizer 36/36 valid vs 30/36 lexical; section-aware A/B 122/144 vs 106/144; private review protocol 8/8 tests pass; independent labels still needed |
 | Reasoning | Automatic entity extraction | Leading conditional correction accepted; integrated suite green |
 | Reasoning | Cross-book entity resolution | Reviewed literal-pair pilot 12/12 synthetic tests PASS; no automatic merging or semantic certification |
 | Reasoning | Relation inference, cross-book synthesis, deep review generation | Not implemented |
 | Reasoning | Multilingual NLI | Baseline 27/36; clause 31/36; relevance 31/36, one false entailment; MiniLM rejected: 16/36, 9 false entailments on V2 |
-| Reasoning | Router | 50/64; balanced 4/16, 20/20 negatives, zero wrong successful; rank attribution 12/12 failures diagnosed; packed-context rejected (4/4 positives, 3/4 nulls, 1 wrong); alternative QA 23/24 vs 19/24, one wrong accepted, screen FAIL; locked full-router replay pending |
+| Reasoning | Router | 50/64; balanced 4/16, 20/20 negatives, zero wrong successful; rank attribution 12/12 failures diagnosed; packed-context rejected (4/4 positives, 3/4 nulls, 1 wrong); alternative QA 23/24 vs 19/24, one wrong accepted, screen FAIL; locked replay 50/64, one recovered and one regressed; no net positive gain |
 | Reasoning | Local generation | 64-token Qwen 4/4 valid, 5/12 important hits vs 8/12 each matched lexical method; gate failed |
-| Core | Standard CI | 346c84a: 1297 passed, 1 skipped; all supported Python jobs pass |
+| Core | Standard CI | 368fdfe: 1305 passed, 1 skipped; all supported Python jobs pass |
 | Book | Duplicate-safe constrained decoder / matched budget diagnostic | Six new tests pass; matched 64-token diagnostic complete; both lexical methods 8/8 feasible hits, Qwen 5/8 |
 | Reasoning | Alternative NLI 2mil7 | V3 31/36, 3 false accepts; V2 27/36, 1 false accept; rejected for production |
 | Production | Static analysis | PASS on 346c84a; Bandit 0 findings |
 | Production | Historical secret inventory | Integrated CI report verified, 7 historical / 0 current, 7 locators, owner adjudication pending |
-| Production | Container security, historical secret review | Failed gates; no exceptions or history rewrite |
+| Production | Ubuntu compatibility and cross-image service rollback | Isolated V4 and V1 PASS; integrated acceptance pending |
+| Production | Container security, historical secret review | Integrated Ubuntu default candidate pending; history remains failed; no exceptions or history rewrite |
 | Production | Acceptance | Blocked; PR draft, no merge |
 
 Next: evaluate entity proposal coverage and precision; expand real-model matching to a held-out corpus before expanding inference; retain strict security gates, investigate recurrent Qdrant instability and resolve NLI/router/local generation blockers. Real authorized books and genuinely independent review remain required. No blanket exemptions, no history rewrite or production approval.
@@ -125,3 +126,9 @@ On accepted 0214e54 local generation run 47992934243, direct matched comparison 
 
 ## 346c84a acceptance and locked QA candidate replay
 19 completed, 14 pass, 5 fail. Standard Python 3.12 1297 passed, 1 skipped, 3 warnings, 16 subtests; all Python and lint jobs pass. Long-form 411 passed, Bandit 0 findings, retrieval/sustained/Qdrant PASS. Router 48073640649 all 12 real shards pass, three aggregate gates fail. Alternative QA actual-model report: baseline 9/12 positive and 10/12 null, 2 wrong, mDeBERTa 11/12 positive and 12/12 null, 1 wrong; 19/24 vs 23/24 correct, 3012.86 vs 6851.24ms per 72 evaluation pairs. Candidate improves but fails zero-wrong gate; no promotion or threshold tuning. Lock six actual verified SHA256 assets. Replace routine candidate screen with once-per-run replay of candidate against same authored scope-checked evidence choices in all 12 shards, unchanged semantic selection and exact consensus; check source literal, score IDs and original aggregate integrity, retain nonreader baseline. Separate artifact in existing regression aggregate job, original gates unchanged; extend aggregate job timeout only to accommodate one model load. Eight synthetic tests, CI pending, no new workflow; offline replay does not certify actual runtime budget, scope implementation, latency or semantic correctness. P0 NLI, balanced reasoning, local generation, history/container and independent book review remain. No merge.
+
+
+## 368fdfe acceptance and integrated Ubuntu runtime candidate
+19 completed, 14 pass, 5 fail (NLI, Router, local generation, old container candidate, Security). Python 3.12 1305 passed, 1 skipped, 3 warnings, 16 subtests; long-form 411 passed. Retrieval, sustained and Qdrant A/B PASS. Eight new QA replay tests accepted. Locked reader replay remains 50/64 answerable, one recovered and one regressed; no net positive gain; original router acceptance still fails. Do not promote reader or tune exposed cases.
+Item 58 accepted isolated V4 48073141734: 12 model comparisons, 26 recovery tests and four verified collections, zero findings in Python audit and image/rootfs HIGH/CRITICAL scans; artifacts 16173887211 and 16173967061. Item 60 accepted isolated cross-image rollback V1 48090496363: actual Debian→Ubuntu→Debian, five clean journal phases, exact point IDs/payload/vectors unchanged at both read-only transitions (matching digests), three synthetic documents after writes, Qdrant/Redis unchanged, two API replacements. Candidate image audit and both Trivy scans zero. Artifacts 16181362362 and 16181631764. This is a quiescent service image switch with synthetic data, not cross-image encrypted archive portability or production-scale rollback; vulnerable Debian comparator is not approved as fallback. Source parity reviewed: changes from 554704c through 368fdfe are router/retrieval benchmark scripts, fixtures, tests, docs/workflows, not application src or Compose or requirements. Revalidate actual latest PR image regardless.
+Item 61 Integrated Container Security: stage accepted Ubuntu digest and full recovery dependency install as default Dockerfile on draft PR only. Keep Security acceptance secret history/current scan, locator review, Bandit and prompt job byte-identical; replace only docker-security runtime-specific checks with validated Ubuntu checks, verify actual default image, package inventory of system interpreter (explicit absence check if zero Python distributions), venv audit including recovery packages, both original Trivy HIGH/CRITICAL scans and unchanged Compose smoke. Existing Container base candidate acceptance check changes from rejected Bookworm experiment to full integrated Ubuntu model/recovery gate: same default Dockerfile, full scans, 12 model comparisons, 26 tests, four verified collections and evidence ownership checks. Historical Bookworm failure retained in records; no scanner exemptions or quality threshold changes. No new routine workflow. Changes staged from exact PR head; advance draft only with expected-head lease. Integrated acceptance pending, history seven findings independently blocked, no production approval, no merge or master modification. Next: inspect integrated gates, resolve regressions, owner adjudication of historical credential locators, NLI/router/generation and independent real-book quality.
