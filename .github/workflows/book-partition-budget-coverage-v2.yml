@@ -1,0 +1,31 @@
+name: Book coverage-aware budget repair
+on:
+  push:
+    branches: [experiments/book-partition-budget-coverage-v2]
+permissions:
+  contents: read
+jobs:
+  tokenizer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      RAG_DISABLE_DOTENV: "1"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      TOKENIZERS_PARALLELISM: "false"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]" "tokenizers>=0.20,<0.22" "huggingface-hub>=0.25,<1"
+      - run: ruff check src/books/budgeted_lexical_selection.py src/books/coverage_budget_selection.py scripts/book_selection_challenge.py scripts/benchmark_book_coverage_tokenizer.py tests/test_book_coverage_budget_selection.py
+      - run: python -m pytest -v tests/test_book_coverage_budget_selection.py tests/test_book_partitioned_budget_selection.py tests/test_book_budgeted_lexical_selection.py tests/test_book_lexical_selection.py tests/test_book_selection_challenge.py tests/test_book_budget_selection_challenge.py tests/test_book_partition_selection_challenge.py
+      - run: python -m scripts.benchmark_book_coverage_tokenizer --out book-coverage-budget.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: book-coverage-budget
+          path: book-coverage-budget.json
+          if-no-files-found: warn

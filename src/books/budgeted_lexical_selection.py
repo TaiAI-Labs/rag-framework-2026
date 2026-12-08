@@ -24,6 +24,9 @@ class BudgetedLexicalSelection:
     def _rank(self, payload):
         return rank_safe_sentences(payload)
 
+    def _budget_objective(self, payload, preferred):
+        return lambda ids, units: (-len(preferred.intersection(ids)), -len(ids), units, ids)
+
     def __call__(self, request, max_output_units):
         self.last_quarantined_ids = ()
         if not isinstance(request, str) or not 0 < len(request) <= 65536:
@@ -47,6 +50,7 @@ class BudgetedLexicalSelection:
             return validate_quarantined_completion(request, raw, self.last_quarantined_ids,
                                                    reject_placeholder=True)
         texts = {row["id"]: row["text"].strip() for row in rows}
+        objective = self._budget_objective(payload, preferred)
         best = None
         for size in range(1, min(cap, len(rows)) + 1):
             for ids in combinations(sorted(texts), size):
@@ -58,7 +62,7 @@ class BudgetedLexicalSelection:
                     raise ValueError("Invalid rendered unit count")
                 if units > max_output_units:
                     continue
-                key = (-len(preferred.intersection(ids)), -size, units, ids)
+                key = objective(ids, units)
                 if best is None or key < best[0]:
                     best = (key, raw)
         if best is None:
