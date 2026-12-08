@@ -5,7 +5,7 @@ Goal: source-grounded Vietnamese/multilingual retrieval, deep reading, book revi
 | Phase | Work | Status |
 |---|---|---|
 | Core | Recovery, transactional index, retrieval 2.0, real concurrent retrieval, mixed read/write, Knowledge Library 2.0 | Existing benchmark passes |
-| Core | Qdrant transport | Latest workflow PASS on daca6ff; intermittent transport unresolved |
+| Core | Qdrant transport | Latest workflow PASS on 1d7518d; intermittent transport unresolved |
 | Core | Benchmark cache / selective executor | Continued acceptance |
 | Book | Hierarchical semantic, compression, verification, fidelity, quarantine, real-book suite | Existing CI evidence; real-book semantic acceptance incomplete |
 | Book | Multi-level summary, deep reading, critical review, multi-book, argument map, cross-book relations | Integrated tests pass |
@@ -19,17 +19,18 @@ Goal: source-grounded Vietnamese/multilingual retrieval, deep reading, book revi
 | Book | Disk graph query Phase 2C | 4/4 integrated tests pass |
 | Book | Graph crash recovery | 4/4 integrated tests pass |
 | Book | Graph scale | 64/256 nodes benchmark integrated and workflow passes |
-| Core | Sustained mixed read/write | Workflow PASS on daca6ff; intermittent timeout unresolved |
+| Core | Sustained mixed read/write | Workflow PASS on 1d7518d; intermittent timeout unresolved |
 | Book | Budget-aware extractive selection | 6/6 selector tests pass; real-tokenizer 36/36 valid vs 30/36 lexical; section-aware A/B 122/144 vs 106/144; private review protocol 8/8 tests pass; independent labels still needed |
 | Reasoning | Automatic entity extraction | Leading conditional correction accepted; integrated suite green |
+| Reasoning | Cross-book entity resolution | Reviewed literal-pair pilot implemented, CI pending; no automatic merging or semantic certification |
 | Reasoning | Relation inference, cross-book synthesis, deep review generation | Not implemented |
 | Reasoning | Multilingual NLI | Baseline 27/36; clause 31/36; relevance 31/36, one false entailment; MiniLM rejected: 16/36, 9 false entailments on V2 |
 | Reasoning | Router | 50/64; balanced 4/16; numeric location regression accepted, no quality gain |
 | Reasoning | Local generation | 64-token Qwen 4/4 valid, 5/12 important hits vs 8/12 each matched lexical method; gate failed |
-| Core | Standard CI | daca6ff: 1248 passed, 1 skipped; all supported Python jobs pass |
-| Book | Duplicate-safe constrained decoder / matched budget diagnostic | Integrated candidate; acceptance pending |
+| Core | Standard CI | 1d7518d: 1254 passed, 1 skipped; all supported Python jobs pass |
+| Book | Duplicate-safe constrained decoder / matched budget diagnostic | Six new tests pass; matched 64-token diagnostic complete; both lexical methods 8/8 feasible hits, Qwen 5/8 |
 | Reasoning | Alternative NLI 2mil7 | V3 31/36, 3 false accepts; V2 27/36, 1 false accept; rejected for production |
-| Production | Static analysis | PASS on daca6ff; Bandit 0 findings |
+| Production | Static analysis | PASS on 1d7518d; Bandit 0 findings |
 | Production | Historical secret inventory | Integrated CI report verified, 7 historical / 0 current, 7 locators, owner adjudication pending |
 | Production | Container security, historical secret review | Failed gates; no exceptions or history rewrite |
 | Production | Acceptance | Blocked; PR draft, no merge |
@@ -106,3 +107,6 @@ On accepted 0214e54 local generation run 47992934243, direct matched comparison 
 
 ## daca6ff acceptance and integration of matched budget diagnostic
 19 completed, 14 passed, 5 failed. Python 3.12 1248 passed, 1 skipped, 3 warnings, 16 subtests; Python 3.11/3.13 and lint pass; long-form 374 passed. Security run 47999135839: static analysis zero findings, history scan 7 and current scan 0, locator inventory reports 7 unique locators and production_approved=false; locator-only artifact 16139214056 uploaded (1573 bytes). Seven original inventory tests included in Standard CI. This accepts the inventory process, not the findings. Owner must independently classify and rotate/revoke actual credentials where appropriate; never publish raw secret material or bypass original scan. Container and original security gates fail. Local generation run 47999135923: 104 unit tests pass; 64-token diagnostic complete and 5/12 important hits, no quality gain. Integrate reviewed candidate e3a8ba8's eight-file change on the completed daca6ff base in one commit: duplicate stripped-text trie filtering, matched budget scoring and hindsight ceiling, public trie API regression, six new synthetic tests, decoder tests included in long-form suite. No additional model calls or workflow definitions; existing generation acceptance remains strict. Candidate has not run in CI yet. P0 next: verify six new tests and real-tokenizer diagnostic, resolve history/container findings, independent NLI and real-book review, balanced reasoning and local-generation quality. No merge or production approval.
+
+## 1d7518d acceptance and reviewed cross-book entity resolution pilot
+19 complete, 14 pass, 5 fail. Python 3.12 1254 passed, 1 skipped, 3 warnings, 16 subtests; all Python and lint jobs pass. Long-form 399 passed (expanded test scope); local generation unit tests 110 passed; Bandit zero findings. Matched tight-budget report in run 48003253005: four windows, 12 gold important sentences, exhaustive feasible subset hindsight ceiling 8 (2 per window), Qwen 5 hits/233 rendered tokens, Budget-aware and Section-aware each 8 hits/236 tokens, all methods 4/4 valid. Do not optimize exposed four cases further or promote model; remaining quality gate failed. Advance a bounded cross-book entity resolution prerequisite from Master Plan: rebuild reviewed bindings and propose same-topic cross-work literal matches using existing NFKC/casefold normalization without accent stripping. Two digest-bound complete distinct reviewer declarations, agreement on same/different entity or unresolved, exact claim/edition/evidence preserved, limit 256 pairs and omission counts, no transitive closure or automatic entity/attribute merging. Twelve synthetic tests, integrated existing long-form workflow, no added inference or workflow. This is a review protocol, not automatic alias discovery or independently verified identity. P0 blockers retain priority: NLI, balanced router, local generation, actual independent book review, history adjudication and container. No gate relaxation, no merge, no production approval.
