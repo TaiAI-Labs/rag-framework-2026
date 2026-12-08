@@ -43,6 +43,22 @@ jobs:
           python scripts/security_scan_summary.py gitleaks "$RUNNER_TEMP/gitleaks/tree.json"
           exit "$status"
 
+      - name: Generate locator-only owner review
+        id: locator_review
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/locator-review"
+          python scripts/secret_review_inventory.py --history "$RUNNER_TEMP/gitleaks/history.json" \
+            --current "$RUNNER_TEMP/gitleaks/tree.json" --out "$RUNNER_TEMP/locator-review/inventory.json" \
+            --template "$RUNNER_TEMP/locator-review/owner-review-template.json"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.locator_review.outcome == 'success' }}
+        with:
+          name: locator-review-only
+          path: ${{ runner.temp }}/locator-review/
+          if-no-files-found: error
+
   static-analysis:
     runs-on: ubuntu-latest
     timeout-minutes: 15
