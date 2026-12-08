@@ -1,0 +1,67 @@
+name: Container runtime OS preflight
+on:
+  push:
+    branches: [experiments/container-runtime-preflight-v1]
+permissions:
+  contents: read
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m unittest discover -s tests -p test_container_runtime_preflight.py -v
+      - name: Resolve official image digests and build minimal runtimes
+        run: |
+          set -euo pipefail
+          mkdir -p preflight-reports
+          docker pull python:3.11-slim-trixie
+          docker pull ubuntu:24.04
+          trixie="$(docker image inspect --format '{{index .RepoDigests 0}}' python:3.11-slim-trixie)"
+          ubuntu="$(docker image inspect --format '{{index .RepoDigests 0}}' ubuntu:24.04)"
+          [[ "$trixie" =~ ^(python|docker.io/library/python)@sha256:[0-9a-f]{64}$ ]]
+          [[ "$ubuntu" =~ ^(ubuntu|docker.io/library/ubuntu)@sha256:[0-9a-f]{64}$ ]]
+          printf '%s\n' "$trixie" > preflight-reports/trixie-base.txt
+          printf '%s\n' "$ubuntu" > preflight-reports/ubuntu-base.txt
+          for arm in trixie ubuntu; do
+            docker build --file experiments/container-preflight.Dockerfile --target "$arm" \
+              --build-arg "TRIXIE_BASE=$trixie" --build-arg "UBUNTU_BASE=$ubuntu" \
+              -t "rag-os-preflight:$arm" .
+            docker image inspect --format '{{.Id}} {{.Size}}' "rag-os-preflight:$arm" > "preflight-reports/$arm-image.txt"
+            docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges \
+              --entrypoint /opt/venv/bin/python "rag-os-preflight:$arm" -c \
+              'import ctypes, os, sqlite3, ssl, sys; assert os.getuid() == 10001; ctypes.CDLL("libgomp.so.1"); assert sqlite3.connect(":memory:").execute("select 1").fetchone() == (1,); print(sys.version, sqlite3.sqlite_version, ssl.OPENSSL_VERSION)' \
+              | tee "preflight-reports/$arm-python.txt"
+            docker run --rm --entrypoint dpkg-query "rag-os-preflight:$arm" -W > "preflight-reports/$arm-packages.txt"
+          done
+      - name: Scan both images and final filesystems
+        run: |
+          set -euo pipefail
+          for arm in trixie ubuntu; do
+            image="rag-os-preflight:$arm"
+            docker save "$image" -o "$RUNNER_TEMP/preflight.tar"
+            status=0
+            docker run --rm -v "$RUNNER_TEMP:/scan" aquasec/trivy:0.76.1 image \
+              --input /scan/preflight.tar --scanners vuln --severity HIGH,CRITICAL \
+              --exit-code 1 --format json --output "/scan/$arm-image.json" --timeout 15m || status=$?
+            rm "$RUNNER_TEMP/preflight.tar"
+            printf '%s\n' "$status" > "preflight-reports/$arm-image.status"
+            cp "$RUNNER_TEMP/$arm-image.json" "preflight-reports/$arm-image.json"
+            status=0
+            bash scripts/security_rootfs_scan.sh "$image" "$RUNNER_TEMP/$arm-rootfs.json" || status=$?
+            printf '%s\n' "$status" > "preflight-reports/$arm-rootfs.status"
+            cp "$RUNNER_TEMP/$arm-rootfs.json" "preflight-reports/$arm-rootfs.json"
+          done
+      - name: Validate and summarize scanner results
+        run: python -m scripts.container_runtime_preflight preflight-reports
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: runtime-preflight-reports
+          path: preflight-reports/
+          if-no-files-found: warn
