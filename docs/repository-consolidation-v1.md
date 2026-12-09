@@ -1,5 +1,75 @@
 # Repository Consolidation & Modular Integration 1.0 — 2026-12-09
 
+## M04 independent candidate — 2026-12-09
+
+- M03 post-merge CI 48247435028 and security 48247434996 passed on c1ad4e4.
+- M01 through M03 remain merged and post-merge accepted.
+- M04 uses the archived catalog, outbox, ingestion, RAG sink and recovery modules, their six test files and three benchmark scripts.
+- Eight shared dependencies match the archived revision: document loader, library manager, AdvancedRAG, vector store, transaction journal, mixed writer profiler, real concurrency runner and operations comparison.
+- Import review: catalog/outbox standalone; ingestion uses existing loader and classifier; sink uses outbox and ingestion; recovery uses catalog and ingestion.
+- Keep knowledge domain router and its tests deferred because they depend on the unaccepted intelligent router.
+- Preserve existing source, package manifests, runtime defaults, legacy library behavior and security workflows.
+- Catalog ingestion is opt-in for trusted documents, not a security sandbox. OCR is not provided for image-only documents.
+- The sink requires a journaled Qdrant hybrid index and excludes optional graph/cards/contextual derivatives. It provides eventual consistency, not automatic legacy migration.
+- Restore archived catalog acceptance workflow without reducing workload or thresholds.
+- Require catalog regression, catalog scale 10k/50k/100k, vector batch 1k/5k/10k, real BGE-M3 lifecycle, standard CI, security, recovery and container compatibility.
+- The archived library documentation records historical evidence, not fresh candidate acceptance.
+- No production migration or release. Candidate acceptance pending; no M04 merge until required gates pass.
+- M03 transport recurrence risk remains recorded; no causal claim.
+
+| Group | Current state |
+|---|---|
+| M01–M03 | Merged; post-merge checks passed |
+| M04 | Independent candidate; acceptance pending |
+| M05–M06 | Waiting on dependencies |
+| M07–M09 | Model quality blockers |
+| M10 | Planned |
+
+
+## M03 integration acceptance — 2026-12-09
+
+- M03 accepted on 6b0a047, PR #6, against b40faea.
+- All eight workflows and 26 jobs passed. Only nonmatching matrix branches of transport A/B were skipped.
+- CI run 48240789902: 469 passed, one skipped and one warning on Python 3.12.
+- Recovery run 48240789849: 26 passed. Security run 48240789873: zero remaining history and current findings.
+- Container compatibility run 48240789776 passed.
+- Transaction optimization run 48240790011 passed all three sizes. Refresh ratios: 10k 0.29506; 50k 0.37794; 100k 0.42852.
+- Read p95 in milliseconds: 10k 372.43 to 211.21; 50k 1671.86 to 1057.84; 100k 3972.44 to 2585.01.
+- At 100k, wall time 97.60 to 76.69 seconds; 400 reads, 15 upserts and five deletes per mode; no reported failures.
+- Ordinary mixed run 48240790028 passed all three sizes. Sustained run 48240789777 passed all four profiles.
+- Transport run 48240789872 passed six variants, including matched ordinary 100k under both modes. No recurrence in this acceptance cycle; intermittent transport root cause not established.
+- Keep default transport and runtime retrieval defaults unchanged. No production approval or claim of permanent stability.
+- Squash merge created c1ad4e4 on master. PR #6 verified merged; master identical to squash.
+- Three integration commits and 140 distinct changed paths over the original baseline.
+- Post-merge CI 48247435028 and security 48247434996 completed successfully on master.
+- Preserve archive and original draft PR.
+
+## M04 preparation — Knowledge Library 2.0
+
+- Post-merge master checks passed; M04 staging authorized.
+- Scope: catalog, outbox, ingestion, RAG sink, recovery, scale and real-model lifecycle.
+- Archived workflow contains eight jobs: catalog regression, three catalog-scale sizes, three vector batch sizes and real-library BGE-M3.
+- Preserve catalog 10k/50k/100k, vector batch 1k/5k/10k, real BGE-M3 and pinned Qdrant acceptance.
+- Preliminary import review: catalog/outbox independent; ingestion uses document loader and classifier; sink uses outbox and ingestion; recovery uses catalog and ingestion.
+- Shared document loader, library manager, AdvancedRAG, core initializer and package manifest match archive.
+- The real and vector-batch benchmarks depend on the now-integrated mixed writer profiler.
+- Domain router imports intelligent_router. Defer knowledge_domain_router and its tests to M08 or a separately reviewed integration when its dependency is accepted; do not transplant blocked router code into M04.
+- Verify complete imports, transaction replay, failed indexing recovery, backup/restore, source identity and ingestion safety before staging.
+- Keep existing library behavior unless migration is independently verified. No production storage migration or default promotion.
+- Require fresh applicable standard CI, security, recovery, catalog, mixed rollback, scale and real-model gates. No reduced workloads or weakened thresholds.
+- M04 planning only until master post-merge acceptance.
+
+| Group | Current state |
+|---|---|
+| M01 | Merged; post-merge checks passed |
+| M02 | Merged; post-merge checks passed |
+| M03 | Merged; post-merge checks passed |
+| M04 | Independent candidate; acceptance pending |
+| M05–M06 | Waiting on dependencies |
+| M07–M09 | Model quality blockers |
+| M10 | Planned |
+
+
 Status: M01 accepted after merge; M02 merged with post-merge checks pending. M03 preparation. No production approval.
 
 ## M02 integration acceptance — 2026-12-09
