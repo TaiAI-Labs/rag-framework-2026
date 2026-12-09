@@ -1,0 +1,26 @@
+name: M06a structural graph projection acceptance
+
+on:
+  pull_request:
+    paths:
+      - "src/books/graph_projection_storage.py"
+      - "tests/test_graph_projection_storage.py"
+      - ".github/workflows/graph-projection-foundation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  structural:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: python -m pytest -v tests/test_graph_projection_storage.py
