@@ -40,3 +40,7 @@ The command checks reviewer readiness before model loading, role-specific snapsh
 
 ## Candidate follow-up: bounded scoring preflight
 Preflight all 36 tokenized pairs for each model before its first forward call. Reject any input above 512 tokens without truncation, retain order and include per-pair tokenization time in the existing latency metric. A 180-second cooperative deadline per model covers encoding and forward calls, not model loading or asset verification; cannot interrupt a hung native call. Check before/after forward, fail closed without accepting partial scores. Five synthetic tests, no extra model calls or new workflow. Candidate pending integration and CI; locked scorer quality remains unverified.
+
+
+## Matched agreement diagnostic (isolated acceptance 48209920327)
+Both locked model reports are joined by exact case ID, expected label and fixed-margin acceptance. Disagreement is abstention, not neutral. Nine new tests PASS in isolated 40-test suite; integrated CI pending. On authored V3, 29 agreements, 26 correct agreed, 7 disagreements, 9 true and 2 false dual accepts, screen FAIL. No extra inference or altered quality gate. Bounded locked scorer remains intact; no genuine independent labels yet. Private outputs remain local.
