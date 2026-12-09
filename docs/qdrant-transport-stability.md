@@ -18,3 +18,7 @@ NLI pilot 47032629226 completed, 27/36 correct (entailment 9, neutral 11, contra
 
 ## 2026-12-09 — repeated 10k acceptance
 Run 48103901577 completed all six full arms; default 3/3 PASS, no_keepalive 3/3 PASS, all reports complete, artifact 16188046016. ec991ab retrieval 48104058112 all three sizes PASS, Qdrant A/B and sustained PASS. Retain prior failure record (30f313a, query_level_20, errno 9), no causal finding, no evidence to switch transport defaults, no retries or changed gates. Continue monitoring existing acceptance; no new routine transport workflow.
+
+
+## 2026-12-09 — sustained mixed regression 4bb1789
+Retrieval all three sizes and transport A/B PASS; sustained 48209658000 3/4 jobs PASS. Job 147982322273 guarded 10k/20, eight workers, five planned cycles, mixed_workload reader index 12, 373.17ms, ReadError errno 9 Bad file descriptor. Collection green, 10000 points, no reported writer error. This is a real read failure, not a cleanup failure; no proven causal link to keepalive or data corruption. Preserve failure and unchanged acceptance, continue targeted diagnosis if recurrent; no retries, timeout or default transport changes.
