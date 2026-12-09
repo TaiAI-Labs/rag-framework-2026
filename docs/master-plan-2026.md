@@ -1,5 +1,154 @@
 # Master Plan — 2026-12-09
 
+## M05 modular subdivision — 2026-12-09
+
+- Full M05 remains draft in PR #8; preserve head 035e13d and all its history.
+- Latest full candidate: 13 of 14 workflows passed on first attempt. CI 48297997481: 848 tests passed, one skipped, three warnings.
+- Security run 48297996788: static analysis, prompt regression and both secret scans passed. Docker build failed during apt index download due to Ubuntu mirror size mismatch. No completed image audit on that attempt.
+- A failed-job rerun was already in progress when requested; no duplicate rerun, Dockerfile change or security waiver.
+- Hierarchy 48297996853 repeated 24/24 lexical and semantic section hits and 12/12 overview. Compression still failed: known hybrid RRF 8/12 versus lexical 9/12.
+- Issue #9 remains open. No owner-approved sources, independent human labels or metrics supplied. No full M05 merge or production approval.
+- Subdivide M05 under the existing modular integration policy. M05a is infrastructure only: exact previously tested foundation tree from 87f817c, excluding later experimental semantic and generation candidates. Stage on master 20406aa.
+- M05a contains book formats, structure, registry, source-bound citations, deterministic extractive/window/checkpoint primitives, scorer-independent hierarchy contract and offline review protocol. These are opt-in tools; no runtime wiring or quality certification.
+- M05a requires fresh exact-head foundation, identity, review protocol, CI, security and applicable regression workflows. The earlier foundation checks were 13 of 13 on 87f817c; they are historical evidence, not fresh acceptance.
+- Human quality and semantic compression acceptance remain mandatory for M05b. Do not interpret M05a integration as acceptance of full M05, abstract summaries, book-quality metrics or a change to the human rubric.
+- Keep original PR #8 untouched and draft while M05a is evaluated. If M05a merges, re-extract the remaining dependency closure on the new master; preserve original history and do not merge conflicting or unaccepted parts.
+- M01–M04 accepted. M05a staged independently; M05b blocked. Full group count stays 4/10 until full M05 acceptance. M06 waits for dependency review; M07–M09 blockers unchanged; M10 pending.
+
+
+## M05 independent review tooling verified — owner evidence pending (2026-12-09)
+
+- Exact PR #8 head 371eef1 passed all 14 workflows and 29 jobs. Python 3.12 CI run 48293964220: 848 passed, one skipped, three warnings. Independent review protocol run 48293964089: 33 passed. Foundation: 295 tests and all four benchmark commands passed.
+- Real semantic run 48293964200: 42 tests; lexical 24/24, semantic 24/24, overview 12/12 on authored fixtures; separate compression experiment still failed, no promotion. Security and all triggered regression workflows passed.
+- Master remains 20406aa; no unresolved inline review threads returned, PR remains draft. Automated acceptance is not independent human review.
+- Issue #9 tracks actual owner acceptance. Three Vietnamese works, six chapter pages, two genres proposed, with fixed Wikisource revisions in docs/m05-real-book-source-plan.md. Sources not imported, rights not independently confirmed, no human labels or predictions generated. Local trusted operator prepares and freezes corpus before review.
+- No further code changes or repeated benchmark cycles solely because human evidence is absent. Preserve exact tested code and thresholds; next action is owner source approval and two actual independent readers, then scoring, verification and current-head merge review.
+- M01–M04 verified (4/10). M05 automated checks pass but independent review blocked. Experimental compression remains rejected. M06 awaits M05; M07–M09 quality blockers, M10 pending. No production approval.
+
+
+## M05 automated acceptance verified; independent review handoff (2026-12-09)
+
+- Exact candidate 27567ee (PR #8) completed all fourteen workflows and 29 jobs successfully. Standard CI run 48275308868: 839 passed, one skipped, three warnings on Python 3.12. Foundation run 48275308949: 71 + 159 + 65 tests passed; all four archived extractive, window, checkpoint and abstractive protocol benchmark commands passed. Identity/citation: 20 tests and both benchmarks; independent review protocol: 11 tests.
+- Real semantic run 48275309004: 42 tests, authored fixture of three books and twelve chapters. Lexical and semantic both 24/24 section hits, overview 12/12. All three original hierarchy checks passed. No claim of real-book human acceptance or superiority to lexical.
+- Compression diagnostic remains FAILED: known global 10/12 vs lexical 9/12, known hybrid RRF 8/12; fresh authored global/RRF 12/12 each. Keep experimental and do not promote. Do not change thresholds or tune and re-certify on the same disclosed labels.
+- Selection/compression dependency closure from 27567ee is preserved. No M06/M07/M08/M09/M10 transitive behavior promoted.
+- Add offline blank reviewer template and strict two-file assembly to existing private real-book suite CLI; no automatic labels, predictions, private text upload or production change. Add synthetic validation tests and dedicated protocol workflow coverage. Owner handoff guide records unchanged rubric and commands.
+- Independent human review remains BLOCKED until owner provides rights-cleared sources and two actual independent readers' labels. No real source or reviews were supplied; no invented human acceptance. Current new head requires fresh checks.
+- PR #8 remains draft; master 20406aa unchanged, M01–M04 verified (4/10); M05 not merged. M06 waits; M07–M09 quality blockers retained; M10 pending; no production approval.
+
+
+## M05 selection and compression closure — 2026-12-09
+
+- Foundation 87f817c: all 13 workflows passed. M04 master remains accepted at 20406aa.
+- Parallel increment 824c037 restores claim synthesis, multi-level summary, deep reading, argument mapping, real-book protocol and locked semantic scoring.
+- On 824c037, standard CI, book foundation, identity, independent review protocol, recovery and real semantic workflow passed at inspection. Other workflows were still running.
+- Preserve that increment; do not overwrite its isolated scorer or quarantine implementation.
+- Restore lexical, budgeted lexical, partitioned budget selection, compression and budget review, five CLI/challenge scripts and their associated tests from the archive.
+- Selection imports use the already isolated quarantine_validation helper; no Local Generator or Router dispatch.
+- Restore constrained-selection tests except the local-generator holdout gate, which remains mandatory in M09. Restore numbered-source tests in a separate test file.
+- Add all ten selection/compression/numbered-source test files to the existing foundation workflow, retaining earlier tests and benchmarks.
+- No model revision, quality thresholds, security rule, runtime default or protected master changes.
+- Require fresh exact-head regression, semantic, identity and review protocol checks. Independent human labels for real-book review remain missing; protocol tests cannot certify human review.
+- Keep compression experiment verdict separate from hierarchy verdict. No promotion of unaccepted compression or local generation.
+- M05 remains draft. Do not merge before complete gate review and resolution of independent review requirement.
+
+
+
+## Latest checkpoint — M05 foundation verified; dependency isolation and deep reading candidate (2026-12-09)
+
+- PR #8 foundation on 87f817c passed all thirteen workflows and 28 jobs. Python 3.12 CI: 604 passed, one skipped, three warnings. Foundation: 71 tests passed; identity/citation: 20; independent review protocol: 11. Long window fixture: 192 windows, 384 verified citations; checkpoint fixture reused six chapters and recomputed six; identity/citation fixture: 96 citations, semantic verification false. These are fixture/protocol results, not independent book-quality approval.
+- Restore archived claim protocol, synthesis, semantic verification, deep reading, multi-level summary, critical review, argument map and real-book suite tools and tests. Restore original abstractive protocol benchmark; it is not actual local generation acceptance.
+- Extract numbered request, quarantine and validation functions unchanged from Local Generator into a pure helper. Semantic selection imports this helper; no causal model dispatch.
+- Isolate the archived reranker initialization, calibration, exact pair encoding and CPU FP32 scoring methods into the book scorer, retaining revision, manifest verification, model locks, pair/aggregate budgets and deadlines. No Router adapter or routing decisions are imported. Real hierarchy benchmark and original acceptance thresholds retained, with original semantic selection/compression experiment and fixture.
+- Add dependency isolation tests for busy lock, token budget, pair limits and quarantined completion. No fresh runtime results yet on this candidate.
+- Remaining M05 closure: lexical/budgeted/partitioned selection, compression review and corresponding tests, constrained-selection tests (the local-generation holdout test belongs to M09), all independent real-book labels. Remaining M06 graph, M07 NLI, M08 Router, M09 local generation, M10 cross-book reasoning stay deferred. Keep original archival test commands and thresholds. No production approval or merge on partial results.
+
+
+## Latest checkpoint — M04 post-merge verified; M05 foundation candidate (2026-12-09)
+
+- Master remains 20406aa; PR #7 merged. Post-merge CI run 48264972142 and Security acceptance run 48264972052 both completed successfully on that exact head.
+- M01–M04 merged and post-merge verified (4/10). M05 is a draft integration candidate, not accepted.
+- First staged increment restores archived book structure, formats, identity, citations, windowed summaries/checkpoints, extractive book intelligence, scorer-independent hierarchy and independent review protocol, with archived tests and benchmark fixtures.
+- Existing identity and review-protocol workflows restored unchanged. New foundation-only workflow executes original extractive, window and checkpoint benchmarks plus hierarchy contract tests. This supplements, not replaces, archived long-form and real semantic acceptance.
+- Remaining M05: claim/synthesis, evidence selection, multi-level summary, deep reading, critical review, argument mapping, semantic scoring and remaining applicable benchmark commands. Preserve every deferred test and original quality threshold. Keep full semantic workflow pending until its locked model dependency is isolated from unaccepted Router; no substitute synthetic score. Separate pure quarantine helpers from Local Generator before restoring dependent selection code.
+- Independent human review evidence remains required; protocol tests alone do not certify real-book quality. No model dispatch, runtime default change or production approval. M06 graph, M07 NLI, M08 Router, M09 local generation and M10 reasoning remain deferred. No M05 merge until complete scope and exact-head gates pass.
+
+
+## Latest consolidation checkpoint — M04 accepted, M05 dependency review
+
+M04 PR #7 accepted on 8dbbabe against c1ad4e4. All 11 workflows and 33 jobs passed. Standard CI 48259753195: 502 passed, one skipped, one warning. Catalog run 48259753225: 33 functional tests and seven subsequent jobs passed. Catalog scale at 100k used synthetic documents and a memory sink; ingest 76.51s, 1307.05 docs/s, put p95 8.88ms, outbox 559.74 events/s, backup 0.612s and restore 0.621s. Vector batch 10k used synthetic embeddings; 23.64s, 422.93 docs/s. Real BGE-M3 lifecycle passed; guarded scale 15.83s (16.17 docs/s), evidence recall 1.0, NDCG 0.967824 on the fixture. No production-scale real-model claim. DR 48259753164: 26 passed, four collections. Security 48259753369: zero historical and current findings. Ubuntu 48259753192: zero package audit and HIGH/CRITICAL scan findings, 12 model comparisons and 26 recovery tests passed. All triggered retrieval and mixed regression workflows passed. No default promotion or production migration.
+
+Squash merge created 20406aa on master, exact same Git tree as accepted candidate and sole parent c1ad4e4. Archive verified preserved; no unresolved review threads returned. Post-merge CI 48264972142 and security 48264972052 pending at verification. Do not stage M05 implementation until both pass.
+
+### M05 dependency preflight — Book Intelligence and evidence review
+
+- Scope: book structure, formats, identity, citation integrity, hierarchical extractive summary, windowing/checkpoints, evidence selection, claim review, multi-level summary, deep reading, critical review and argument mapping.
+- Preserve deterministic synthesis and validation separately from real-model generation. Synthetic claim protocol tests are not local generator quality approval.
+- Existing book workflow mixes graph, cross-book and generation-related tests. Split by dependency closure, retain every applicable command and move deferred checks to their owning modules; no silent deletion.
+- Identity workflow has independent identity and citation tests and benchmarks. Review protocol workflow verifies the review CLI and protocol tests; this is not independent human-label acceptance.
+- Hierarchical summary directly imports core book intelligence. Multi-level summary depends on claim review and synthesis; deep reading depends on multi-level summary and review protocol; critical review shares synthesis; argument map depends on critical review.
+- Semantic selection imports quarantine_request and validate_quarantined_completion from local_generator; that module imports abstractive protocol, local model lock and local model assets. Isolate pure quarantine/validation helpers or explicitly retain dependency-only helpers with no model dispatch/default promotion; verify exact parity and import tests.
+- BookSemanticScorer currently imports SemanticEvidenceAdapter. That adapter imports integrated_router, intelligent_router, local_sentence_adapter and pinned model assets. Do not integrate unaccepted M08 router simply to satisfy M05 imports. Inspect the scorer contract and extract a narrow locked scoring dependency if feasible, preserving model revision, manifests, offline verification, bounds and quality thresholds. Otherwise keep real semantic acceptance blocked and explicitly separate independently accepted deterministic foundation from it.
+- Book semantic benchmark also imports pinned manifests, scorer/model assets, and semantic compression; retain the real gate after dependency resolution. Do not fake model scores or substitute synthetic tests.
+- Cross-book semantic matching depends on reviewed relations and cross-book review. Entity resolution depends on entity attribute binding. Keep graph/entity/cross-book relationship features for M06/M10 per dependency audit.
+- Local generation quality stays M09; independent NLI quality stays M07. No merge of blocked behavior by transitive import.
+- Need full fixture, packaging, local import and regression audit before candidate. Preserve legacy runtime and security. No production approval.
+- This is preliminary dependency review, not implementation or complete dependency closure.
+
+| Module | Current state |
+|---|---|
+| M01–M03 | Merged and post-merge verified |
+| M04 | Merged; post-merge checks pending |
+| M05 | Dependency preflight; semantic coupling identified |
+| M06 | Waiting on M05 |
+| M07–M09 | Model quality blockers |
+| M10 | Planned |
+
+Earlier sections retain historical evidence. Current checkpoint supersedes old statuses.
+
+
+## M04 integration acceptance — 2026-12-09
+
+- M04 accepted on 8dbbabe, PR #7, against c1ad4e4.
+- All eleven workflows and 33 jobs passed; no skipped workflow steps.
+- CI run 48259753195: 502 passed, one skipped and one warning on Python 3.12.
+- Knowledge Library run 48259753225: all eight jobs passed, including 33 catalog regression tests.
+- Recovery run 48259753164: 26 passed. Security run 48259753369: zero remaining history and current findings.
+- Catalog scale passed 10k, 50k and 100k. At 100k, 99,900 active documents and put p95 8.88 ms.
+- Synthetic vector batch passed 1k, 5k and 10k. At 1k serial versus batch32 initial indexing 16.85 to 1.24 seconds.
+- At 5k and 10k batch32 initial indexing 10.65 and 23.64 seconds; final counts 4,980 and 9,980. No serial comparison at those sizes.
+- Real BGE-M3 lifecycle: scale time 45.57 to 15.83 seconds, ratio 0.34735; final 272 chunks for both modes, fixture recall and evidence recall 1.0, failures empty.
+- M01 through M03 applicable regressions passed. Transport A/B not triggered on this exact M04 revision; its earlier accepted workflow is unchanged.
+- Squash merge created 20406aa on master. Four integration commits and 164 distinct changed paths over baseline.
+- Push CI 48264972142 and security 48264972052 pending at verification.
+- Domain router remains deferred. No production migration, default promotion, untrusted parser sandbox or production approval.
+- Archive preserved.
+
+## M05 preparation — Hierarchical Book Intelligence
+
+- Wait for M04 master post-merge checks before staging code.
+- Prioritize deterministic book structure, identity, edition, citations, windows, checkpoint and evidence-backed multi-level summaries.
+- Preliminary import audit: structure and windows depend on core book intelligence; identity depends on checkpoint; citations depend on formats and structure.
+- Multi-level summary, deep reading and critical review depend on claim review and synthesis. Synthesis imports abstractive candidate schema. Inspect these coupled interfaces without promoting unaccepted generation.
+- Semantic selection imports local generator quarantine functions. Review whether safe schema/validation helpers can be separated from model execution; no live local-generation or NLI promotion.
+- Review protocol and independent label workflow must preserve owner/reviewer evidence requirements. Synthetic fixture results do not substitute for independent real-book review.
+- Historical long-form workflow mixes book core, graph, cross-book relations and budget/selection tests. Split by dependency closure; retain each deferred gate in its intended module, not silently delete it.
+- Book identity/citation and independent review workflows are candidate M05 gates. Audit hierarchical semantic model assets and fixtures before inclusion.
+- Keep M06 graph persistence, M07 NLI, M08 router, M09 local generation and M10 cross-book reasoning separate unless a shared helper is independently justified.
+- No reduced quality requirements or weakened evidence checks. No M05 merge without fresh CI and applicable book gates.
+- M05 planning only; no implementation or production acceptance.
+
+| Group | Current state |
+|---|---|
+| M01–M03 | Merged; post-merge checks passed |
+| M04 | Merged; post-merge checks pending |
+| M05 | Dependency audit and preparation |
+| M06 | Waiting on M05 |
+| M07–M09 | Model quality blockers |
+| M10 | Planned |
+
+Earlier sections are historical snapshots; current status above takes precedence.
+
 ## M04 independent candidate — 2026-12-09
 
 - M03 post-merge CI 48247435028 and security 48247434996 passed on c1ad4e4.
