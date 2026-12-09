@@ -56,3 +56,26 @@ def test_stale_or_missing_review_rejected():
     review["decisions"].clear()
     with pytest.raises(ValueError, match="Incomplete"):
         review_status(report, review)
+
+
+def test_current_scanner_mount_locator_matches_relative():
+    absolute = finding(File="/repo/docs/example.md", Commit="")
+    relative = finding(File="docs/example.md", Commit="")
+    assert inventory([], [absolute]) == inventory([], [relative])
+    report = inventory([], [absolute])
+    assert report["findings"][0]["file"] == "docs/example.md"
+    assert report["current_count"] == 1 and report["review_required"]
+    assert "SYNTHETIC" not in json.dumps(report)
+
+
+@pytest.mark.parametrize("path", ["/etc/passwd", "/repository/example.md",
+                                  "/repo/../outside", "/repo//example.md",
+                                  "/repo/./example.md", "/repo/"])
+def test_invalid_current_mount_paths_fail_closed(path):
+    with pytest.raises(ValueError):
+        inventory([], [finding(File=path)])
+
+
+def test_historical_absolute_path_still_rejected():
+    with pytest.raises(ValueError):
+        inventory([finding(File="/repo/docs/example.md")], [])
