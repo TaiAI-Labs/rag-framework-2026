@@ -32,10 +32,42 @@
 - Investigate intermittent transport errors using bounded sanitized diagnostics and matched workloads; root cause not established.
 - M04 and later modules remain deferred. This is planning only, not implementation acceptance.
 
+### M03 dependency and failure evidence preflight
+
+- M02 squash tree is identical to the accepted M02 candidate tree.
+- Squash has one parent, the previous M01 master.
+- Master CI after M02 merge passed. Security remains in progress at this check.
+- Ordinary mixed run 48218440857 passed 10k and 50k, failed 100k.
+- Job 148012139099: guarded mode, four workers, one cycle, 80 reads.
+- Four initial readers hit ReadTimeout in mixed_workload at cycle zero.
+- Reader elapsed times ranged from 5297.22 to 5298.38 ms.
+- Read lock wait p95 2079 ms and hold p95 1601 ms.
+- Write lock wait p95 4583 ms and hold p95 2285 ms.
+- These are observed timings, not proof of a connection-pool root cause.
+- Sustained run 48218441016 passed all four jobs on the archive.
+- Transaction A/B run 48218440797 passed all three sizes.
+- M03 remains blocked by ordinary mixed transport failure.
+- Source parity: index transaction, RW lock and combined tests are already on master.
+- Prefix compact BM25 and embedding caches are already integrated through M02.
+- Mixed runner imports existing retrieval require_ci and transport diagnostics.
+- It also uses AdvancedRAG and HashEmbeddings already present on master.
+- Compatibility script imports the same CI guard.
+- Profiler tests import the mixed runner; restore them together.
+- Restore four deferred settlement tests alongside the accepted transport tests.
+- Preserve the three ordinary sizes and four sustained matrix combinations.
+- Preserve three transaction optimization comparisons and the original thresholds.
+- Keep pinned Qdrant, no hidden retries, no timeout changes or default promotion.
+- Proposed isolated diagnostic: matched ordinary 100k workload with both transport modes.
+- Keep complete cycle results and failures, with separate cleanup diagnostics.
+- Use existing worker and reader counts and fresh isolated collections.
+- Do not treat successful reruns as proof of a resolved intermittent root cause.
+- No M03 code staged while master security is running.
+- Require fresh independent M03 gates before considering squash merge.
+
 | Group | Current state |
 |---|---|
 | M01 | Merged; post-merge checks passed |
-| M02 | Merged; post-merge checks pending |
+| M02 | Merged; post-merge CI passed, security pending |
 | M03 | Preparation; mixed workload blocker |
 | M04–M06 | Waiting on dependencies |
 | M07–M09 | Model quality blockers |
