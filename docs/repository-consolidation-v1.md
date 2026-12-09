@@ -1,5 +1,16 @@
 # Repository Consolidation & Modular Integration 1.0 — 2026-12-09
 
+## M06a+ query candidate reconciliation — 2026-12-09
+
+- M06a master post-merge CI and security passed on 3cda8cc.
+- Canonical query candidate is PR #13 at a3d689e; use its short-lived per-query transaction, full same-transaction snapshot validation, bounded BFS, original edge order and omission accounting. Structural workflow 48358859205 passed; its 54 synthetic benchmark queries are not semantic quality or speed approval.
+- A parallel session-based alternative was staged in PR #14 at d612801, eight paths, 180 planned synthetic comparisons. Closed unmerged as superseded by #13; preserve branch and commit. Do not combine or merge both APIs. Existing #14 runs may still execute; connector has no cancel action.
+- PR #13 security first attempt 48358859194 failed Docker build on Ubuntu mirror index size mismatch; static, prompt and secrets jobs passed. Requested failed-job rerun successfully, without changing Dockerfile or security policy.
+- Require fresh exact-head CI, structural acceptance, security rerun and all applicable regressions before squash. Do not merge on historical checks or while active jobs remain.
+- M05b Issue #9 remains open without owner evidence; compression and reviewed graph gates remain mandatory. No semantic inference or production approval.
+- This audit document checkpoint is on a separate branch to avoid invalidating in-flight PR #13 checks. Incorporate record into next acceptance documentation.
+
+
 ## M06 structural query candidate — post-merge base verified (2026-12-10)
 
 - M06a master 3cda8cc post-merge CI 48353698743 and Security 48353698819 both completed successfully; independently accepted storage only.
