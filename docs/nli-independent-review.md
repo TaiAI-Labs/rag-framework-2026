@@ -26,3 +26,14 @@ models or guarantee scorer identity; no automatic model integration.
 An actual model run with locked local assets remains necessary. Synthetic
 tests are protocol tests, not independent labels. Keep inputs/outputs out of
 GitHub and CI. No production approval.
+
+
+## Locked local scoring
+
+After independent agreement, provision both exact snapshot directories with only the seven locked files each (existing manifests in src/core/nli_model_manifest.py). Baseline revision 704310ca0bb8eb15bca150fc1e11083cd423dd02; candidate revision 08e97d4626c80790e50f75da74ed1fecfda644af. Verify upstream provenance independently and protect directories from concurrent writes. Preinstall the same trusted CPU torch and Transformers environment before going offline. Run in an operator-controlled local offline environment (not GitHub Actions):
+
+```sh
+python -m scripts.nli_independent_review score --input input.json --review-a a.json --review-b b.json --baseline-snapshot /private/snapshots/704310ca0bb8eb15bca150fc1e11083cd423dd02 --candidate-snapshot /private/snapshots/08e97d4626c80790e50f75da74ed1fecfda644af --out comparison.json
+```
+
+The command checks reviewer readiness before model loading, role-specific snapshot names and full locked inventories before either scorer runs, then uses the same unlabeled pair scorer as authored CI. Offline flags and local-only loading prevent normal model downloads; use a network-disabled trusted environment for stronger isolation. No remote code, pickle weights or truncation. Output is private/exclusive, may contain case identifiers and labels; do not commit or upload. Exit 1 on failed candidate screen; no production approval even on pass. Model identity means matching the pinned local assets, not proof of independent provenance. No genuine independent labels have yet been supplied. Synthetic tests do not certify semantic quality.
