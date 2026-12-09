@@ -1,5 +1,15 @@
 # Master Plan — 2026-12-09
 
+## Latest checkpoint — M04 post-merge verified; M05 foundation candidate (2026-12-09)
+
+- Master remains 20406aa; PR #7 merged. Post-merge CI run 48264972142 and Security acceptance run 48264972052 both completed successfully on that exact head.
+- M01–M04 merged and post-merge verified (4/10). M05 is a draft integration candidate, not accepted.
+- First staged increment restores archived book structure, formats, identity, citations, windowed summaries/checkpoints, extractive book intelligence, scorer-independent hierarchy and independent review protocol, with archived tests and benchmark fixtures.
+- Existing identity and review-protocol workflows restored unchanged. New foundation-only workflow executes original extractive, window and checkpoint benchmarks plus hierarchy contract tests. This supplements, not replaces, archived long-form and real semantic acceptance.
+- Remaining M05: claim/synthesis, evidence selection, multi-level summary, deep reading, critical review, argument mapping, semantic scoring and remaining applicable benchmark commands. Preserve every deferred test and original quality threshold. Keep full semantic workflow pending until its locked model dependency is isolated from unaccepted Router; no substitute synthetic score. Separate pure quarantine helpers from Local Generator before restoring dependent selection code.
+- Independent human review evidence remains required; protocol tests alone do not certify real-book quality. No model dispatch, runtime default change or production approval. M06 graph, M07 NLI, M08 Router, M09 local generation and M10 reasoning remain deferred. No M05 merge until complete scope and exact-head gates pass.
+
+
 ## Latest consolidation checkpoint — M04 accepted, M05 dependency review
 
 M04 PR #7 accepted on 8dbbabe against c1ad4e4. All 11 workflows and 33 jobs passed. Standard CI 48259753195: 502 passed, one skipped, one warning. Catalog run 48259753225: 33 functional tests and seven subsequent jobs passed. Catalog scale at 100k used synthetic documents and a memory sink; ingest 76.51s, 1307.05 docs/s, put p95 8.88ms, outbox 559.74 events/s, backup 0.612s and restore 0.621s. Vector batch 10k used synthetic embeddings; 23.64s, 422.93 docs/s. Real BGE-M3 lifecycle passed; guarded scale 15.83s (16.17 docs/s), evidence recall 1.0, NDCG 0.967824 on the fixture. No production-scale real-model claim. DR 48259753164: 26 passed, four collections. Security 48259753369: zero historical and current findings. Ubuntu 48259753192: zero package audit and HIGH/CRITICAL scan findings, 12 model comparisons and 26 recovery tests passed. All triggered retrieval and mixed regression workflows passed. No default promotion or production migration.
