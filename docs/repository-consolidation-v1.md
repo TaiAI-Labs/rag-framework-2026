@@ -1,5 +1,46 @@
 # Repository Consolidation & Modular Integration 1.0 — 2026-12-09
 
+## M04 integration acceptance — 2026-12-09
+
+- M04 accepted on 8dbbabe, PR #7, against c1ad4e4.
+- All eleven workflows and 33 jobs passed; no skipped workflow steps.
+- CI run 48259753195: 502 passed, one skipped and one warning on Python 3.12.
+- Knowledge Library run 48259753225: all eight jobs passed, including 33 catalog regression tests.
+- Recovery run 48259753164: 26 passed. Security run 48259753369: zero remaining history and current findings.
+- Catalog scale passed 10k, 50k and 100k. At 100k, 99,900 active documents and put p95 8.88 ms.
+- Synthetic vector batch passed 1k, 5k and 10k. At 1k serial versus batch32 initial indexing 16.85 to 1.24 seconds.
+- At 5k and 10k batch32 initial indexing 10.65 and 23.64 seconds; final counts 4,980 and 9,980. No serial comparison at those sizes.
+- Real BGE-M3 lifecycle: scale time 45.57 to 15.83 seconds, ratio 0.34735; final 272 chunks for both modes, fixture recall and evidence recall 1.0, failures empty.
+- M01 through M03 applicable regressions passed. Transport A/B not triggered on this exact M04 revision; its earlier accepted workflow is unchanged.
+- Squash merge created 20406aa on master. Four integration commits and 164 distinct changed paths over baseline.
+- Push CI 48264972142 and security 48264972052 pending at verification.
+- Domain router remains deferred. No production migration, default promotion, untrusted parser sandbox or production approval.
+- Archive preserved.
+
+## M05 preparation — Hierarchical Book Intelligence
+
+- Wait for M04 master post-merge checks before staging code.
+- Prioritize deterministic book structure, identity, edition, citations, windows, checkpoint and evidence-backed multi-level summaries.
+- Preliminary import audit: structure and windows depend on core book intelligence; identity depends on checkpoint; citations depend on formats and structure.
+- Multi-level summary, deep reading and critical review depend on claim review and synthesis. Synthesis imports abstractive candidate schema. Inspect these coupled interfaces without promoting unaccepted generation.
+- Semantic selection imports local generator quarantine functions. Review whether safe schema/validation helpers can be separated from model execution; no live local-generation or NLI promotion.
+- Review protocol and independent label workflow must preserve owner/reviewer evidence requirements. Synthetic fixture results do not substitute for independent real-book review.
+- Historical long-form workflow mixes book core, graph, cross-book relations and budget/selection tests. Split by dependency closure; retain each deferred gate in its intended module, not silently delete it.
+- Book identity/citation and independent review workflows are candidate M05 gates. Audit hierarchical semantic model assets and fixtures before inclusion.
+- Keep M06 graph persistence, M07 NLI, M08 router, M09 local generation and M10 cross-book reasoning separate unless a shared helper is independently justified.
+- No reduced quality requirements or weakened evidence checks. No M05 merge without fresh CI and applicable book gates.
+- M05 planning only; no implementation or production acceptance.
+
+| Group | Current state |
+|---|---|
+| M01–M03 | Merged; post-merge checks passed |
+| M04 | Merged; post-merge checks pending |
+| M05 | Dependency audit and preparation |
+| M06 | Waiting on M05 |
+| M07–M09 | Model quality blockers |
+| M10 | Planned |
+
+
 ## M04 independent candidate — 2026-12-09
 
 - M03 post-merge CI 48247435028 and security 48247434996 passed on c1ad4e4.
