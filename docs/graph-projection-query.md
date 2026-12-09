@@ -1,0 +1,7 @@
+# M06a+ structural query acceptance
+
+ProjectionQuerySession is an opt-in point-in-time view of a GraphProjectionStorage slot. The caller must independently reconstruct the exact expected projection, not read it back as its expected input. Snapshot and normalized row integrity are checked in the same read transaction as navigation. Close via a context manager; DELETE journal readers can block writers. Results are detached JSON rows. No semantic verification, source provenance certification or production approval.
+
+Queries use exact phrase matching on supplied hits, optional exact work/edition filters applied to seeds and every frontier node, depth 0–3 and limit 1–128. Undirected navigation follows stored edge endpoints but never creates an inferred edge. Results use lexical seed order, sorted breadth-first layers, original stored edge order and exact omitted node counts. Unknown phrases return no nodes. Graph size bounds remain those of the accepted storage contract.
+
+The independent scan reference does not use the indexed implementation. Synthetic fixtures at 100, 1000 and 4096 nodes test 60 combinations per size. Benchmark reports separately measure save, validation/open, per-query p50/p95 and total time. Reference and indexed paths have identical expected results, not necessarily identical costs: indexed validation is amortized over a session; reference digest is computed each query. Do not interpret timings as production throughput or semantic quality. Preserve all original reviewed graph gates for M06b.

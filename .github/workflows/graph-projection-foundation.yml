@@ -5,6 +5,10 @@ on:
     paths:
       - "src/books/graph_projection_storage.py"
       - "tests/test_graph_projection_storage.py"
+      - "src/books/graph_projection_query.py"
+      - "tests/test_graph_projection_query.py"
+      - "scripts/graph_projection_reference.py"
+      - "scripts/benchmark_graph_projection_query.py"
       - ".github/workflows/graph-projection-foundation.yml"
   workflow_dispatch:
 
@@ -23,4 +27,13 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -e ".[dev]"
-      - run: python -m pytest -v tests/test_graph_projection_storage.py
+      - run: python -m pytest -v tests/test_graph_projection_storage.py tests/test_graph_projection_query.py
+      - run: python -m scripts.benchmark_graph_projection_query --nodes 100 --out graph-100.json
+      - run: python -m scripts.benchmark_graph_projection_query --nodes 1000 --out graph-1000.json
+      - run: python -m scripts.benchmark_graph_projection_query --nodes 4096 --out graph-4096.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: structural-graph-query-report
+          path: graph-*.json
+          if-no-files-found: warn
