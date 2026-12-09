@@ -17,3 +17,6 @@ e755f327e0b29de41233d97d26df8009cc5c06b0:.github/workflows/intelligent-router.ym
 
 # Documentation instructs the operator to replace this placeholder; not a credential.
 430e56dbe86591ca43035be134ce9e01c471aba1:docs/deployment.md:curl-auth-header:120
+
+# README example config placeholder (ENABLE_API_AUTH=false); not a provider credential.
+85319533da4165a5cdc98fbf05a0e1f0609cf001:README.md:generic-api-key:102
