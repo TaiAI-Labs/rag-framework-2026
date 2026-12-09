@@ -1,0 +1,36 @@
+{"id":"v2-textile-0","domain":"textile","premise":"Mỗi cuộn vải xanh dài 12 mét. Cuộn vải đỏ dài 18 mét.","hypothesis":"Cuộn vải đỏ dài hơn cuộn xanh 6 mét.","label":"entailment"}
+{"id":"v2-textile-1","domain":"textile","premise":"Mỗi cuộn vải xanh dài 12 mét. Cuộn vải đỏ dài 18 mét.","hypothesis":"Cuộn xanh dài hơn cuộn đỏ.","label":"contradiction"}
+{"id":"v2-textile-2","domain":"textile","premise":"Mỗi cuộn vải xanh dài 12 mét. Cuộn vải đỏ dài 18 mét.","hypothesis":"Vải đỏ có xuất xứ từ Nhật Bản.","label":"neutral"}
+{"id":"v2-theatre-0","domain":"theatre","premise":"Vé hàng ghế đầu giá 80 nghìn đồng. Vé ban công giá 50 nghìn đồng.","hypothesis":"Vé hàng đầu đắt hơn vé ban công.","label":"entailment"}
+{"id":"v2-theatre-1","domain":"theatre","premise":"Vé hàng ghế đầu giá 80 nghìn đồng. Vé ban công giá 50 nghìn đồng.","hypothesis":"Vé ban công đắt hơn vé hàng đầu.","label":"contradiction"}
+{"id":"v2-theatre-2","domain":"theatre","premise":"Vé hàng ghế đầu giá 80 nghìn đồng. Vé ban công giá 50 nghìn đồng.","hypothesis":"Vé hàng đầu được bán trực tuyến.","label":"neutral"}
+{"id":"v2-battery-0","domain":"battery","premise":"Pin dự phòng chỉ được sạc khi nhiệt độ dưới 35 độ C. Ở đúng 35 độ C phải ngừng sạc.","hypothesis":"Không được sạc pin khi nhiệt độ bằng 35 độ C.","label":"entailment"}
+{"id":"v2-battery-1","domain":"battery","premise":"Pin dự phòng chỉ được sạc khi nhiệt độ dưới 35 độ C. Ở đúng 35 độ C phải ngừng sạc.","hypothesis":"Pin được phép sạc ở đúng 35 độ C.","label":"contradiction"}
+{"id":"v2-battery-2","domain":"battery","premise":"Pin dự phòng chỉ được sạc khi nhiệt độ dưới 35 độ C. Ở đúng 35 độ C phải ngừng sạc.","hypothesis":"Pin có dung lượng 10 Ah.","label":"neutral"}
+{"id":"v2-ceremony-0","domain":"ceremony","premise":"Chỉ người có thẻ đỏ được vào phòng lễ. Người có thẻ xanh không được vào.","hypothesis":"Người có thẻ xanh bị cấm vào phòng lễ.","label":"entailment"}
+{"id":"v2-ceremony-1","domain":"ceremony","premise":"Chỉ người có thẻ đỏ được vào phòng lễ. Người có thẻ xanh không được vào.","hypothesis":"Người có thẻ xanh được vào phòng lễ.","label":"contradiction"}
+{"id":"v2-ceremony-2","domain":"ceremony","premise":"Chỉ người có thẻ đỏ được vào phòng lễ. Người có thẻ xanh không được vào.","hypothesis":"Phòng lễ có cửa sổ.","label":"neutral"}
+{"id":"v2-mailroom-0","domain":"mailroom","premise":"Bưu kiện loại nhỏ phải cân trước khi dán nhãn. Bưu kiện lớn cũng phải cân trước khi dán nhãn.","hypothesis":"Cả hai loại bưu kiện đều phải cân trước khi dán nhãn.","label":"entailment"}
+{"id":"v2-mailroom-1","domain":"mailroom","premise":"Bưu kiện loại nhỏ phải cân trước khi dán nhãn. Bưu kiện lớn cũng phải cân trước khi dán nhãn.","hypothesis":"Bưu kiện nhỏ được dán nhãn trước khi cân.","label":"contradiction"}
+{"id":"v2-mailroom-2","domain":"mailroom","premise":"Bưu kiện loại nhỏ phải cân trước khi dán nhãn. Bưu kiện lớn cũng phải cân trước khi dán nhãn.","hypothesis":"Bưu kiện nhỏ có màu nâu.","label":"neutral"}
+{"id":"v2-aquarium-0","domain":"aquarium","premise":"Bể cá A thay nước mỗi 14 ngày. Bể B thay nước mỗi 7 ngày.","hypothesis":"Bể A thay nước hai tuần một lần.","label":"entailment"}
+{"id":"v2-aquarium-1","domain":"aquarium","premise":"Bể cá A thay nước mỗi 14 ngày. Bể B thay nước mỗi 7 ngày.","hypothesis":"Bể A thay nước mỗi tuần một lần.","label":"contradiction"}
+{"id":"v2-aquarium-2","domain":"aquarium","premise":"Bể cá A thay nước mỗi 14 ngày. Bể B thay nước mỗi 7 ngày.","hypothesis":"Bể A chứa cá vàng.","label":"neutral"}
+{"id":"v2-studio-0","domain":"studio","premise":"Phòng thu âm miễn phí cho thành viên. Người ngoài phải trả phí.","hypothesis":"Thành viên không mất phí sử dụng phòng thu.","label":"entailment"}
+{"id":"v2-studio-1","domain":"studio","premise":"Phòng thu âm miễn phí cho thành viên. Người ngoài phải trả phí.","hypothesis":"Thành viên phải trả phí sử dụng phòng thu.","label":"contradiction"}
+{"id":"v2-studio-2","domain":"studio","premise":"Phòng thu âm miễn phí cho thành viên. Người ngoài phải trả phí.","hypothesis":"Phòng thu có ba micro.","label":"neutral"}
+{"id":"v2-warehouse-0","domain":"warehouse","premise":"Kệ trên chứa tối đa 8 thùng. Kệ dưới chứa tối đa 16 thùng.","hypothesis":"Đặt 10 thùng trên kệ trên vượt giới hạn.","label":"entailment"}
+{"id":"v2-warehouse-1","domain":"warehouse","premise":"Kệ trên chứa tối đa 8 thùng. Kệ dưới chứa tối đa 16 thùng.","hypothesis":"Kệ trên được phép chứa 16 thùng.","label":"contradiction"}
+{"id":"v2-warehouse-2","domain":"warehouse","premise":"Kệ trên chứa tối đa 8 thùng. Kệ dưới chứa tối đa 16 thùng.","hypothesis":"Kệ dưới cao một mét.","label":"neutral"}
+{"id":"v2-laundry-0","domain":"laundry","premise":"Áo len giặt bằng nước lạnh. Áo cotton giặt bằng nước ấm.","hypothesis":"Áo len phải giặt bằng nước lạnh.","label":"entailment"}
+{"id":"v2-laundry-1","domain":"laundry","premise":"Áo len giặt bằng nước lạnh. Áo cotton giặt bằng nước ấm.","hypothesis":"Áo len phải giặt bằng nước ấm.","label":"contradiction"}
+{"id":"v2-laundry-2","domain":"laundry","premise":"Áo len giặt bằng nước lạnh. Áo cotton giặt bằng nước ấm.","hypothesis":"Áo len được phơi ngoài trời.","label":"neutral"}
+{"id":"v2-planetarium-0","domain":"planetarium","premise":"Rạp chiếu đóng cửa vào thứ tư và mở vào mọi ngày khác trong tuần.","hypothesis":"Rạp mở cửa sáu ngày mỗi tuần.","label":"entailment"}
+{"id":"v2-planetarium-1","domain":"planetarium","premise":"Rạp chiếu đóng cửa vào thứ tư và mở vào mọi ngày khác trong tuần.","hypothesis":"Rạp mở cửa thứ tư.","label":"contradiction"}
+{"id":"v2-planetarium-2","domain":"planetarium","premise":"Rạp chiếu đóng cửa vào thứ tư và mở vào mọi ngày khác trong tuần.","hypothesis":"Rạp có 120 ghế.","label":"neutral"}
+{"id":"v2-ceramics_workshop-0","domain":"ceramics_workshop","premise":"Lò nung số một chỉ chạy vào ca sáng. Lò số hai chỉ chạy vào ca chiều.","hypothesis":"Lò số một không hoạt động vào ca chiều.","label":"entailment"}
+{"id":"v2-ceramics_workshop-1","domain":"ceramics_workshop","premise":"Lò nung số một chỉ chạy vào ca sáng. Lò số hai chỉ chạy vào ca chiều.","hypothesis":"Lò số một hoạt động vào ca chiều.","label":"contradiction"}
+{"id":"v2-ceramics_workshop-2","domain":"ceramics_workshop","premise":"Lò nung số một chỉ chạy vào ca sáng. Lò số hai chỉ chạy vào ca chiều.","hypothesis":"Lò số một dùng điện ba pha.","label":"neutral"}
+{"id":"v2-printing_press-0","domain":"printing_press","premise":"Bản in thử phải được duyệt trước khi in hàng loạt. Bản chưa duyệt không được đưa vào sản xuất.","hypothesis":"Phải duyệt bản in thử trước khi sản xuất hàng loạt.","label":"entailment"}
+{"id":"v2-printing_press-1","domain":"printing_press","premise":"Bản in thử phải được duyệt trước khi in hàng loạt. Bản chưa duyệt không được đưa vào sản xuất.","hypothesis":"Bản chưa duyệt được phép in hàng loạt.","label":"contradiction"}
+{"id":"v2-printing_press-2","domain":"printing_press","premise":"Bản in thử phải được duyệt trước khi in hàng loạt. Bản chưa duyệt không được đưa vào sản xuất.","hypothesis":"Bản in thử có khổ giấy A4.","label":"neutral"}
