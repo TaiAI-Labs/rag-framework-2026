@@ -1,5 +1,38 @@
 # Master Plan — 2026-12-09
 
+## Latest integration checkpoint — M03 accepted, M04 preparation (2026-12-09)
+
+M03 PR #6 squash merge c1ad4e4 on master, independently accepted head 6b0a047. Identical Git tree; single parent b40faea. All eight workflows and 26 jobs passed. CI 48240789902: 469 passed, one skipped; DR 48240789849: 26 passed, four collections. Security 48240789873: history/current zero findings. Ubuntu 48240789776: 12 model comparisons and 26 recovery tests, no high or critical scan findings. Ordinary mixed 48240790028: all three sizes passed. Sustained 48240789777: four profiles passed. Transport 48240789872: all six jobs passed. Transaction optimization 48240790011: all three passed. Refresh time ratios 0.2951, 0.3779, 0.4285 at 10k/50k/100k; read p95 fell from 372 to 211, 1672 to 1058, and 3972 to 2585 ms respectively. Qdrant server 1.20.3/client 1.20.0. The prior ordinary 100k timeout did not recur, but intermittent transport root cause remains unproven. Default transport and retrieval remain unchanged; no runtime changes, no production approval. Archive remains intact.
+
+Post-merge master CI 48247435028 and security 48247434996 were running at verification. Do not stage M04 implementation or merge another module before both master checks pass.
+
+### M04 Knowledge Library 2.0 — dependency preflight
+
+- Core candidate: knowledge_catalog, index_outbox, knowledge_ingestion, knowledge_rag_sink, knowledge_recovery.
+- Six test files: catalog, outbox, sink, ingestion, recovery and catalog scale.
+- Three benchmark scripts: catalog scale, vector batch and real BGE-M3 lifecycle.
+- Existing shared dependencies checked by Git blob identity: AdvancedRAG, DocumentLoader, LibraryManager, embeddings, IndexJournal, VectorStoreManager, real concurrency runner, mixed runner, retrieval load runner, operations evaluator and test fakes. All eleven match the archive exactly.
+- No overlay of existing runtime or security configuration is required by this static dependency review.
+- Preserve the legacy LibraryManager; explicit migration only, never overwrite the source.
+- Domain router depends on intelligent_router; defer it and its tests to M08. Book graph belongs to M06.
+- Preserve archived catalog acceptance workflow: service-backed functional tests, catalog/outbox at 10k/50k/100k, vector batch at 1k/5k/10k and real BGE-M3 lifecycle.
+- Require exact candidate CI, security and existing applicable regression gates; check workflow trigger completeness.
+- Verify authenticated backup, migration dry run, receipt reconciliation, journal integrity and partial-loss recovery. HMAC authentication is not encryption or anti-rollback. No coordinated production snapshot claim.
+- No automatic migration, default switch, purge or production approval. Static closure is preliminary; independent CI must confirm runtime behavior.
+
+| Module | Current state |
+|---|---|
+| M01 | Merged and post-merge verified |
+| M02 | Merged and post-merge verified |
+| M03 | Merged; master regression pending |
+| M04 | Dependency preflight; implementation not yet staged |
+| M05–M06 | Waiting on dependencies |
+| M07–M09 | Model quality blockers |
+| M10 | Planned |
+
+Earlier entries are historical snapshots. This checkpoint supersedes older statuses.
+
+
 ## M03 integration acceptance — 2026-12-09
 
 - M03 accepted on 6b0a047, PR #6, against b40faea.
