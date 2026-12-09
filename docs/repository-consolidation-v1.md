@@ -1,5 +1,14 @@
 # Repository Consolidation & Modular Integration 1.0 — 2026-12-09
 
+## M06a merged; post-merge verification pending — 2026-12-09
+
+- PR #12 exact head d810cbb against 9680e76: 14/14 workflows, 29/29 jobs succeeded, no skipped workflow steps. CI 48350138832: 624 passed, one skipped, three warnings. Structural run 48350139102: 20 tests passed in 0.90s including CAS, corruption, rollback, abrupt process exit, private path, restart and exact parity at 100/1000/4096 synthetic nodes. Security 48350138719 and all triggered regression workflows passed.
+- Squash merge PR #12 created master 3cda8cc. Verified master head and all six changed file blob identities exactly match accepted candidate. No unresolved inline review threads or pending requested reviewers at pre-merge inspection. Post-merge push Security 48353698819 in progress and CI 48353698743 queued at inspection; require both success before next integration candidate. M06a is structural storage only, not reviewed graph construction, query API, production migration or semantic quality. No runtime defaults changed.
+- PR #11 reconciled M05b exact head ddc7162 passed all 14 workflows on previous base 9680e76; CI 48349627158: 848 passed/1 skipped/3 warnings. Semantic 48349627253: 42 tests, lexical/semantic 24/24, overview 12/12; compression comparison remains failed. Issue #9 has no comments; human review and rights evidence absent. Keep PR #11 and original PR #8 draft. Reconcile with new master only when necessary; preserve M06a and all history, do not repeat full CI merely for documentation.
+- Next: post-merge verification, then inspect M06 structural query/index boundary without importing unaccepted reviewed book graph builder; no original graph acceptance waiver. M05b quality gates, M07–M09 quality blockers and M10 deferred remain.
+- Four of ten original full modules accepted, plus M05a and M06a independently merged; M06a post-merge verification pending. No production approval. This checkpoint is on separate planning/m06a-postmerge branch to preserve exact master head during CI.
+
+
 ## M06a structural projection candidate — 2026-12-09
 
 - M05a master post-merge checks passed on 9680e76. M05b reconciled on 93e41af; 79 paths versus master (75 added, four shared changed). Original PR #8 unchanged; no additional quality PR triggered while owner labels are missing.
