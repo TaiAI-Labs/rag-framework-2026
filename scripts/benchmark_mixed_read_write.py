@@ -129,6 +129,34 @@ def settle_cycle(readers, writer, errors):
     return reads, writes
 
 
+def cleanup_mixed_run(client, rag, collection_name, primary, failure_report, context, measurement):
+    """Attempt each cleanup once; retain original failure and reject dirty success."""
+    cleanup_errors = []
+    first_error = None
+    for phase, operation in (
+        ("delete_collection", lambda: client.delete_collection(collection_name)),
+        ("close_journal", rag.close_transaction_journal),
+        ("close_store", rag.vector_store.close),
+    ):
+        try:
+            operation()
+        except BaseException as exc:
+            cleanup_errors.append({"phase": phase, "exception": type(exc).__name__,
+                                   "cause": type(exc.__cause__ or exc.__context__).__name__})
+            if first_error is None:
+                first_error = exc
+    if not cleanup_errors:
+        return
+    if failure_report is not None:
+        diagnostic = {**context, "phase": "cleanup", "cleanup_errors": cleanup_errors,
+                      "primary_failure_present": primary is not None, "passed": False}
+        if measurement is not None:
+            diagnostic["completed_measurement"] = measurement
+        failure_report.append(diagnostic)
+    if primary is None:
+        raise first_error
+
+
 def run(size, mode, cycles=1, readers_per_cycle=80, workers=4, failure_report=None):
     require_ci()
     guarded = mode in ("guarded", "optimized")
@@ -149,6 +177,10 @@ def run(size, mode, cycles=1, readers_per_cycle=80, workers=4, failure_report=No
                               use_graph=False, use_parent_context=False, use_cache=False)
         client = rag.vector_store.store.client
         phase = "ingest"
+        cycle_index = None
+        primary = measurement = None
+        context = {"mode": mode, "chunks": size, "workers": workers,
+                   "cycles": cycles, "readers_per_cycle": readers_per_cycle}
         lock = phases = None
         failures = []
         cycle_errors = []
@@ -202,6 +234,7 @@ def run(size, mode, cycles=1, readers_per_cycle=80, workers=4, failure_report=No
             reads, writes = [], []
             with ThreadPoolExecutor(max_workers=workers+1) as pool:
                 for cycle in range(cycles):
+                    cycle_index = cycle
                     barrier = threading.Barrier(2)
                     def start_write():
                         barrier.wait(timeout=30)
@@ -217,19 +250,21 @@ def run(size, mode, cycles=1, readers_per_cycle=80, workers=4, failure_report=No
                     reads.extend(cycle_reads)
                     writes.extend(cycle_writes)
             elapsed = time.perf_counter()-start
+            cycle_index = None
             phase = "final_integrity"
             if rag.num_chunks != size or client.count(collection_name, exact=True).count != size or rag.index_recovery_required:
                 raise RuntimeError("Final index integrity mismatch")
-            return {"mode": mode, "chunks": size, "reads": len(reads), "upserts": len(writes),
+            measurement = {"mode": mode, "chunks": size, "reads": len(reads), "upserts": len(writes),
                     "deletes": cycles, "workers": workers, "cycles": cycles,
                     "lock_timings": lock.report(), "writer_phases": phases.report(), "ingest_seconds": ingest, "wall_seconds": elapsed,
                     "read_p95_ms": float(np.percentile(reads, 95)),
                     "write_and_verify_p95_ms": float(np.percentile(writes, 95)),
                     "passed": True}
-        except Exception as exc:
+            return measurement
+        except BaseException as exc:
+            primary = exc
             if failure_report is not None:
-                details = {"mode": mode, "chunks": size, "workers": workers,
-                           "cycles": cycles, "readers_per_cycle": readers_per_cycle,
+                details = {**context, "cycle_index": cycle_index,
                            "phase": phase, "exception": type(exc).__name__,
                            "cause": type(exc.__cause__ or exc.__context__).__name__,
                            "read_failures": failures, "cycle_errors": cycle_errors, "passed": False}
@@ -247,11 +282,8 @@ def run(size, mode, cycles=1, readers_per_cycle=80, workers=4, failure_report=No
                 failure_report.append(details)
             raise
         finally:
-            try:
-                client.delete_collection(collection_name)
-            finally:
-                rag.close_transaction_journal()
-                rag.vector_store.close()
+            cleanup_mixed_run(client, rag, collection_name, primary, failure_report,
+                              context, measurement)
 
 
 def main():
