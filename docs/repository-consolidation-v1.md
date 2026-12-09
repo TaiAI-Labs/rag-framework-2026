@@ -22,7 +22,7 @@ Status: M01 accepted after merge; M02 merged with post-merge checks pending. M03
 
 ## M03 preparation
 
-- Wait for successful post-merge master checks before staging M03.
+- Post-merge master checks passed; stage M03 for independent acceptance.
 - Source evidence: archived ea95934, ordinary mixed run 48218440857.
 - At 100k, guarded mixed workload failed with a Qdrant response-handling error caused by a read timeout. Both smaller sizes passed.
 - Sustained mixed run 48218441016 passed. Prior intermittent failures remain relevant.
@@ -37,8 +37,8 @@ Status: M01 accepted after merge; M02 merged with post-merge checks pending. M03
 | Group | Current state |
 |---|---|
 | M01 | Merged; post-merge checks passed |
-| M02 | Merged; post-merge checks pending |
-| M03 | Preparation; mixed workload blocker |
+| M02 | Merged; post-merge CI and security passed |
+| M03 | Independent acceptance candidate; mixed stability unverified |
 | M04–M06 | Waiting on dependencies |
 | M07–M09 | Model quality blockers |
 | M10 | Planned |
@@ -183,3 +183,27 @@ Initial M01 at be927d8: two of four workflows passed.
 - Advisory benchmark evidence cache recording is deferred to its own module.
 - M02 has no fresh acceptance results yet. Do not merge before all checks pass.
 - No production approval. Archive and original draft PR remain intact.
+
+
+## M03 independent integration candidate
+
+- M02 master CI and security passed. Both push runs completed successfully.
+- M01 and M02 remain merged and post-merge verified.
+- Candidate based on master b40faea and the M03 planning branch.
+- Restore archived mixed runner and compatibility script without source edits.
+- Restore archived profiler and all seven transport/settlement tests.
+- Restore ordinary mixed, sustained mixed and transaction A/B workflows.
+- Retain the three ordinary sizes and four sustained matrix combinations.
+- Retain the three optimization comparisons and their original thresholds.
+- Expand transport A/B to include the previously failed ordinary 100k case.
+- Ordinary comparison uses one cycle, four workers and 80 reads per mode.
+- Transport A/B now has six jobs. No retry or default transport change.
+- Each job uses a pinned isolated Qdrant service and new collections.
+- This is a matched workload comparison across separate hosted jobs.
+- It is not a repeated same-runner paired experiment or proof of causality.
+- Advisory result-cache recording stays deferred, as in M02.
+- All existing runtime code and security/recovery manifests remain untouched.
+- Require all triggered applicable gates plus retained failure diagnostics.
+- Do not merge on partial results or infer stability from a single rerun.
+- If any mixed or transport job fails, retain the blocker and investigate.
+- No production approval. Preserve the original archived development history.

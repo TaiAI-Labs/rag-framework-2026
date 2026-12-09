@@ -5,6 +5,7 @@ on:
     paths:
       - "scripts/qdrant_transport_diagnostics.py"
       - "scripts/benchmark_retrieval_load.py"
+      - "scripts/benchmark_mixed_read_write.py"
       - "tests/test_qdrant_transport_diagnostics.py"
       - ".github/workflows/qdrant-transport-ab.yml"
   workflow_dispatch:
@@ -23,6 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        workload: [retrieval, ordinary, sustained]
         transport: [default, no_keepalive]
     services:
       qdrant:
@@ -51,12 +53,23 @@ jobs:
       - run: pip install -e ".[dev,api,qdrant,monitoring]"
       - run: python -m pytest -q tests/test_qdrant_transport_diagnostics.py
       - name: Reproduce retrieval load
+        if: matrix.workload == 'retrieval'
         env:
           RAG_BENCHMARK_QDRANT_TRANSPORT: ${{ matrix.transport }}
         run: python -m scripts.benchmark_retrieval_load --documents 10000 --out transport-result.json
+      - name: Reproduce ordinary mixed load at 100k
+        if: matrix.workload == 'ordinary'
+        env:
+          RAG_BENCHMARK_QDRANT_TRANSPORT: ${{ matrix.transport }}
+        run: python -m scripts.benchmark_mixed_read_write --documents 100000 --cycles 1 --workers 4 --readers-per-cycle 80 --out transport-result.json
+      - name: Reproduce sustained mixed load
+        if: matrix.workload == 'sustained'
+        env:
+          RAG_BENCHMARK_QDRANT_TRANSPORT: ${{ matrix.transport }}
+        run: python -m scripts.benchmark_mixed_read_write --documents 100000 --cycles 5 --workers 8 --readers-per-cycle 80 --out transport-result.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: transport-retrieval-${{ matrix.transport }}
+          name: transport-${{ matrix.workload }}-${{ matrix.transport }}
           path: transport-result.json
           if-no-files-found: warn
