@@ -1,5 +1,15 @@
 # Master Plan — 2026-12-09
 
+## M05 independent review tooling verified — owner evidence pending (2026-12-09)
+
+- Exact PR #8 head 371eef1 passed all 14 workflows and 29 jobs. Python 3.12 CI run 48293964220: 848 passed, one skipped, three warnings. Independent review protocol run 48293964089: 33 passed. Foundation: 295 tests and all four benchmark commands passed.
+- Real semantic run 48293964200: 42 tests; lexical 24/24, semantic 24/24, overview 12/12 on authored fixtures; separate compression experiment still failed, no promotion. Security and all triggered regression workflows passed.
+- Master remains 20406aa; no unresolved inline review threads returned, PR remains draft. Automated acceptance is not independent human review.
+- Issue #9 tracks actual owner acceptance. Three Vietnamese works, six chapter pages, two genres proposed, with fixed Wikisource revisions in docs/m05-real-book-source-plan.md. Sources not imported, rights not independently confirmed, no human labels or predictions generated. Local trusted operator prepares and freezes corpus before review.
+- No further code changes or repeated benchmark cycles solely because human evidence is absent. Preserve exact tested code and thresholds; next action is owner source approval and two actual independent readers, then scoring, verification and current-head merge review.
+- M01–M04 verified (4/10). M05 automated checks pass but independent review blocked. Experimental compression remains rejected. M06 awaits M05; M07–M09 quality blockers, M10 pending. No production approval.
+
+
 ## M05 automated acceptance verified; independent review handoff (2026-12-09)
 
 - Exact candidate 27567ee (PR #8) completed all fourteen workflows and 29 jobs successfully. Standard CI run 48275308868: 839 passed, one skipped, three warnings on Python 3.12. Foundation run 48275308949: 71 + 159 + 65 tests passed; all four archived extractive, window, checkpoint and abstractive protocol benchmark commands passed. Identity/citation: 20 tests and both benchmarks; independent review protocol: 11 tests.
