@@ -1,6 +1,6 @@
 # Repository Consolidation & Modular Integration 1.0 — 2026-12-09
 
-Status: M01 merged; post-merge verification in progress. M02 planning only. No production approval.
+Status: M01 merged and post-merge accepted. M02 staged for independent acceptance. No production approval.
 
 ## Current integration status — 2026-12-09
 
@@ -33,13 +33,13 @@ Status: M01 merged; post-merge verification in progress. M02 planning only. No p
 - Require real-model concurrent retrieval and integrated container compatibility if their dependencies are included.
 - Preserve legacy defaults; no promotion of guarded retrieval without independent gates.
 - M03 mixed workload remains separate and blocked by intermittent transport failures.
-- Do not stage M02 code or open its acceptance PR until post-merge master checks complete successfully.
+- Post-merge master checks completed successfully; proceed with independent M02 acceptance.
 - This planning update is on a separate branch; master remains at the accepted M01 revision.
 
 | Group | Current integration state |
 |---|---|
-| M01 Security / transaction / recovery | Merged; master regression pending |
-| M02 Retrieval performance | Dependency audit and preparation |
+| M01 Security / transaction / recovery | Merged; post-merge CI and security PASS |
+| M02 Retrieval performance | Independent acceptance candidate |
 | M03 Transaction optimization / mixed workload | Blocked by transport instability |
 | M04 Knowledge Library | Waiting on prerequisites |
 | M05 Book semantics / summary / deep reading | Waiting on prerequisites |
@@ -121,3 +121,22 @@ Initial M01 at be927d8: two of four workflows passed.
 - Secrets job 148026739624: two historical and two current detections, both from identical acceptance prose in the two plan documents. Reviewed exact historical lines and current lines; they contain test metrics, workflow identifiers and plain status prose, not credentials. Reflow current prose; add only two exact historical locator exclusions. Seven prior owner-reviewed exclusions unchanged. No current-tree exclusion, rule change, path waiver or history rewrite.
 - Locator inventory failed on the fixed container mount prefix. Normalize current-tree paths under /repo only; reject other absolute paths, traversal and empty locations. Historical paths must remain relative. Six regression cases added; CI pending.
 - M01 remains draft until fresh exact-head CI, recovery, quality and security pass. No merge. M02 remains queued. Retain operational placeholder check before deployment.
+
+## M02 independent acceptance candidate
+
+- M01 master post-merge CI 48226542327 and Security 48226542265 passed.
+- All eight post-merge jobs passed. Master remains ecde6ba.
+- M01 is merged and its post-merge regression is accepted.
+- M02 uses archived source blobs for the coupled retrieval modules.
+- Include prefix compact BM25, cache, adaptive and lexical guard tests.
+- Include the full Vietnamese operations fixtures.
+- Include real BGE-M3 concurrency and the full Ubuntu compatibility gate.
+- Pin the CI Qdrant service to the existing recovery service digest.
+- Preserve M01 security workflow, fingerprint file and recovery workflow.
+- Preserve legacy runtime defaults and original retrieval quality thresholds.
+- Quality workflow excludes only the later cross-book matching step.
+- Transport A/B covers retrieval only; sustained mixed workload belongs to M03.
+- Three transport tests retained; four mixed cycle tests deferred to M03.
+- Advisory benchmark evidence cache recording is deferred to its own module.
+- M02 has no fresh acceptance results yet. Do not merge before all checks pass.
+- No production approval. Archive and original draft PR remain intact.
