@@ -1,5 +1,15 @@
 # Repository Consolidation & Modular Integration 1.0 — 2026-12-09
 
+## Latest checkpoint — M05 foundation verified; dependency isolation and deep reading candidate (2026-12-09)
+
+- PR #8 foundation on 87f817c passed all thirteen workflows and 28 jobs. Python 3.12 CI: 604 passed, one skipped, three warnings. Foundation: 71 tests passed; identity/citation: 20; independent review protocol: 11. Long window fixture: 192 windows, 384 verified citations; checkpoint fixture reused six chapters and recomputed six; identity/citation fixture: 96 citations, semantic verification false. These are fixture/protocol results, not independent book-quality approval.
+- Restore archived claim protocol, synthesis, semantic verification, deep reading, multi-level summary, critical review, argument map and real-book suite tools and tests. Restore original abstractive protocol benchmark; it is not actual local generation acceptance.
+- Extract numbered request, quarantine and validation functions unchanged from Local Generator into a pure helper. Semantic selection imports this helper; no causal model dispatch.
+- Isolate the archived reranker initialization, calibration, exact pair encoding and CPU FP32 scoring methods into the book scorer, retaining revision, manifest verification, model locks, pair/aggregate budgets and deadlines. No Router adapter or routing decisions are imported. Real hierarchy benchmark and original acceptance thresholds retained, with original semantic selection/compression experiment and fixture.
+- Add dependency isolation tests for busy lock, token budget, pair limits and quarantined completion. No fresh runtime results yet on this candidate.
+- Remaining M05 closure: lexical/budgeted/partitioned selection, compression review and corresponding tests, constrained-selection tests (the local-generation holdout test belongs to M09), all independent real-book labels. Remaining M06 graph, M07 NLI, M08 Router, M09 local generation, M10 cross-book reasoning stay deferred. Keep original archival test commands and thresholds. No production approval or merge on partial results.
+
+
 ## Latest checkpoint — M04 post-merge verified; M05 foundation candidate (2026-12-09)
 
 - Master remains 20406aa; PR #7 merged. Post-merge CI run 48264972142 and Security acceptance run 48264972052 both completed successfully on that exact head.
