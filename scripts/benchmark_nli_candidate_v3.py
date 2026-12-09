@@ -8,6 +8,7 @@ from pathlib import Path
 from scripts.benchmark_nli_candidate import score
 from src.core.local_model_assets import verify_locked_snapshot
 from src.core.nli_evidence_pilot import evaluate
+from src.core.nli_consensus_diagnostic import compare_consensus
 from src.core.nli_model_manifest import candidate_manifest, nli_manifest
 
 MODEL = "MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7"
@@ -56,6 +57,7 @@ def run(report):
     report["candidate_assets"] = verify_locked_snapshot(path, REVISION, manifest)
     report["candidate"] = score(path, cases, "deberta-v2")
     report["candidate_v2_regression"] = score(path, read_cases(V2), "deberta-v2")
+    report["consensus_diagnostic"] = compare_consensus(cases, report["baseline"], report["candidate"])
     report["complete"] = True
     report["passed"] = report["candidate"]["passed"] and report["candidate_v2_regression"]["passed"]
 
