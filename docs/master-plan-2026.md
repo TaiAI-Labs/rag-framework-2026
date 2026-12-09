@@ -1,5 +1,80 @@
 # Master Plan — 2026-12-09
 
+## M02 integration acceptance — 2026-12-09
+
+- M01 master regression accepted on ecde6ba.
+- M02 accepted on 443497c, PR #5. All eight workflows and 17 jobs passed.
+- CI run 48230010756: 457 passed, one skipped, one warning on Python 3.12.
+- Recovery run 48230011060: 26 passed.
+- Security run 48230010714: history and current scans reported zero findings.
+- Quality run 48230010902: exact BM25 score/top-10 parity. Operations recall and evidence recall 1.0 on the 32-case synthetic fixture.
+- Guarded load run 48230010716: 10k, 50k and 100k passed. The original unguarded comparison at 100k failed and remains explicitly reported.
+- Real-model concurrent retrieval run 48230010726 passed.
+- Retrieval-only transport A/B run 48230010715 passed both modes. This does not establish mixed workload stability.
+- Ubuntu compatibility run 48230010797 passed.
+- No default promotion or change to transport settings.
+- Squash merge created b40faea on master. PR #5 confirmed merged.
+- Master now contains two integration commits over the original baseline, with 129 distinct changed paths.
+- Push CI run 48232430279 and security run 48232430307 were in progress at verification.
+- Archive and original PR remain preserved. No production approval.
+
+## M03 preparation
+
+- Post-merge master checks passed; stage M03 for independent acceptance.
+- Source evidence: archived ea95934, ordinary mixed run 48218440857.
+- At 100k, guarded mixed workload failed with a Qdrant response-handling error caused by a read timeout. Both smaller sizes passed.
+- Sustained mixed run 48218441016 passed. Prior intermittent failures remain relevant.
+- Review worker settlement and cleanup diagnostics, transaction rollback, Qdrant compatibility and the archived mixed profiler tests.
+- Extract the mixed benchmark, compatibility script, phase profiler tests, four deferred settlement tests and applicable workflows.
+- Restore mixed transport A/B alongside the already accepted retrieval-only probe. Defer advisory cache unless its dependency closure is independently verified.
+- Keep original load, cycle, worker and reader matrices. Do not add hidden retries, relax thresholds, or promote an unproven transport mode.
+- Require transaction optimization A/B, ordinary and sustained mixed workloads, transport comparison, rollback and existing applicable regression gates.
+- Investigate intermittent transport errors using bounded sanitized diagnostics and matched workloads; root cause not established.
+- M04 and later modules remain deferred. This is planning only, not implementation acceptance.
+
+### M03 dependency and failure evidence preflight
+
+- M02 squash tree is identical to the accepted M02 candidate tree.
+- Squash has one parent, the previous M01 master.
+- Master CI and security after M02 merge both passed.
+- Ordinary mixed run 48218440857 passed 10k and 50k, failed 100k.
+- Job 148012139099: guarded mode, four workers, one cycle, 80 reads.
+- Four initial readers hit ReadTimeout in mixed_workload at cycle zero.
+- Reader elapsed times ranged from 5297.22 to 5298.38 ms.
+- Read lock wait p95 2079 ms and hold p95 1601 ms.
+- Write lock wait p95 4583 ms and hold p95 2285 ms.
+- These are observed timings, not proof of a connection-pool root cause.
+- Sustained run 48218441016 passed all four jobs on the archive.
+- Transaction A/B run 48218440797 passed all three sizes.
+- M03 remains blocked by ordinary mixed transport failure.
+- Source parity: index transaction, RW lock and combined tests are already on master.
+- Prefix compact BM25 and embedding caches are already integrated through M02.
+- Mixed runner imports existing retrieval require_ci and transport diagnostics.
+- It also uses AdvancedRAG and HashEmbeddings already present on master.
+- Compatibility script imports the same CI guard.
+- Profiler tests import the mixed runner; restore them together.
+- Restore four deferred settlement tests alongside the accepted transport tests.
+- Preserve the three ordinary sizes and four sustained matrix combinations.
+- Preserve three transaction optimization comparisons and the original thresholds.
+- Keep pinned Qdrant, no hidden retries, no timeout changes or default promotion.
+- Proposed isolated diagnostic: matched ordinary 100k workload with both transport modes.
+- Keep complete cycle results and failures, with separate cleanup diagnostics.
+- Use existing worker and reader counts and fresh isolated collections.
+- Do not treat successful reruns as proof of a resolved intermittent root cause.
+- M03 benchmark code staged only after master security passed.
+- Require fresh independent M03 gates before considering squash merge.
+
+| Group | Current state |
+|---|---|
+| M01 | Merged; post-merge checks passed |
+| M02 | Merged; post-merge CI and security passed |
+| M03 | Independent acceptance candidate; mixed stability unverified |
+| M04–M06 | Waiting on dependencies |
+| M07–M09 | Model quality blockers |
+| M10 | Planned |
+
+Earlier sections are historical snapshots; the current integration status above takes precedence.
+
 ## Current integration status — 2026-12-09
 
 - M01 merged via PR #4 as ecde6ba on master. Ten PR commits became one.
@@ -293,3 +368,27 @@ Initial M01 at be927d8: two of four workflows passed.
 - Advisory benchmark evidence cache recording is deferred to its own module.
 - M02 has no fresh acceptance results yet. Do not merge before all checks pass.
 - No production approval. Archive and original draft PR remain intact.
+
+
+## M03 independent integration candidate
+
+- M02 master CI and security passed. Both push runs completed successfully.
+- M01 and M02 remain merged and post-merge verified.
+- Candidate based on master b40faea and the M03 planning branch.
+- Restore archived mixed runner and compatibility script without source edits.
+- Restore archived profiler and all seven transport/settlement tests.
+- Restore ordinary mixed, sustained mixed and transaction A/B workflows.
+- Retain the three ordinary sizes and four sustained matrix combinations.
+- Retain the three optimization comparisons and their original thresholds.
+- Expand transport A/B to include the previously failed ordinary 100k case.
+- Ordinary comparison uses one cycle, four workers and 80 reads per mode.
+- Transport A/B now has six jobs. No retry or default transport change.
+- Each job uses a pinned isolated Qdrant service and new collections.
+- This is a matched workload comparison across separate hosted jobs.
+- It is not a repeated same-runner paired experiment or proof of causality.
+- Advisory result-cache recording stays deferred, as in M02.
+- All existing runtime code and security/recovery manifests remain untouched.
+- Require all triggered applicable gates plus retained failure diagnostics.
+- Do not merge on partial results or infer stability from a single rerun.
+- If any mixed or transport job fails, retain the blocker and investigate.
+- No production approval. Preserve the original archived development history.
