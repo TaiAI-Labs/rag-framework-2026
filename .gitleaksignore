@@ -20,3 +20,7 @@ e755f327e0b29de41233d97d26df8009cc5c06b0:.github/workflows/intelligent-router.ym
 
 # README example config placeholder (ENABLE_API_AUTH=false); not a provider credential.
 85319533da4165a5cdc98fbf05a0e1f0609cf001:README.md:generic-api-key:102
+
+# Independently inspected historical acceptance prose; metrics and status only.
+fdb3339d1a6d7ed6ae2ac545d80b279d15bf5f26:docs/master-plan-2026.md:generic-api-key:182
+abb5b64d79557d666ed7c2c1425fa3efc2308677:docs/repository-consolidation-v1.md:generic-api-key:52

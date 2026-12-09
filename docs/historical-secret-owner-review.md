@@ -46,3 +46,7 @@ any new finding still fails the gate.
 
 Operational follow-up (outside CI): confirm no deployment uses either
 documentation placeholder as a real `API_KEYS` value.
+
+## Additional documentation detections — 2026-12-09
+
+The second M01 security run identified two historical locations and the same two current locations in duplicated acceptance prose. The exact source lines were inspected against the reported commits; they contain workflow identifiers, test metrics and status text, not credentials. Reflowed the current prose and recorded two exact historical exclusions only. The earlier seven owner-reviewed entries are unchanged. No current-tree exception or broader rule waiver is introduced. Fresh scanning is required; neither this review nor the inventory establishes production approval.

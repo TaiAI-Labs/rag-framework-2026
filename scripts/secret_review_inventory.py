@@ -15,7 +15,11 @@ def locator(item, history):
         raise ValueError("Invalid finding rule")
     if not isinstance(file, str) or not re.fullmatch(r"[a-zA-Z0-9_./-]{1,512}", file):
         raise ValueError("Unsupported finding path")
-    if PurePosixPath(file).is_absolute() or ".." in PurePosixPath(file).parts:
+    # The fixed CI Docker mount reports current-tree paths under /repo.
+    # Normalize only that exact root; historical locations remain relative.
+    if not history and file.startswith("/repo/"):
+        file = file.removeprefix("/repo/")
+    if not file or PurePosixPath(file).is_absolute() or ".." in PurePosixPath(file).parts:
         raise ValueError("Unsafe finding path")
     if type(line) is not int or line < 1:
         raise ValueError("Invalid finding location")

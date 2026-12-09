@@ -49,4 +49,25 @@ M01 repair staged on integration/m01-acceptance-repair-v1; base remains M01 cand
 
 
 ## M01 initial acceptance complete; repaired candidate revalidation
-Initial be927d8 PR #4: 4/4 workflows complete, 2 PASS (DR 48220569752, Quality 48220569748), 2 FAIL (CI 48220569697 solely Ruff F401; Security 48220569724 solely historical Gitleaks). Python 3.11/3.12/3.13 pass, 384 tests and 1 skip on 3.12. DR 26/26, four collections, floating image must be revalidated with the archive pin. Quality job 148019381205: both baseline and transactional comparisons PASS; recall@k .979, NDCG .973, evidence recall .909 unchanged with journal. Baseline p95 138ms vs initial candidate 211ms, journal 216ms; p50 96 vs 188/187ms. Retain observed latency increase for M02; no threshold changes. Docker security job 148019381415 PASS, pip-audit zero/unaudited empty, both HIGH/CRITICAL Trivy scans zero distinct IDs, production Compose auth, ingestion/retrieval/URL policy, nonroot/read-only/port isolation and restart persistence PASS. Historical scan 7/current 0. These results apply only to initial head, not repaired head. Prepared six-file repair plus this documentation evidence: archive-exact lint fix, pinned DR services, exact seven owner-classified fingerprints and matching owner record from PR #3 (its security run passed), no scanner changes. Advance PR #4 only by expected-head fast-forward against unchanged master. Fresh CI, security, quality and DR required before squash; do not promote old evidence. M01 merge eligibility pending; no module merged. Original archive remains intact. Other groups stay queued; unresolved mixed transport, NLI/router/generation and independent book acceptance remain outside M01. Operational placeholder check remains before deployment.
+Initial M01 at be927d8: two of four workflows passed.
+- DR run 48220569752 and Quality run 48220569748 passed.
+- CI run 48220569697 failed only lint F401. All three Python versions passed.
+- Python 3.12: 384 passed, one skipped. DR: 26 passed across four collections.
+- Quality: recall 0.979; NDCG 0.973; evidence recall 0.909 with and without journal.
+- Earlier baseline p95 138 ms; candidate 211 ms; journal 216 ms. Preserve latency evidence for M02.
+- Runtime job 148019381415 passed. Both Trivy scans and package audit reported zero findings.
+- Production Compose smoke checks and restart persistence passed.
+- Initial historical scan reported seven findings; current scan reported zero.
+- Repair included the archived lint correction, pinned DR services and seven owner-reviewed historical exclusions.
+- Original archive and master remained unchanged. Fresh checks required.
+
+
+## M01 second independent acceptance — fdb3339
+- Four workflows finished. CI, recovery and quality passed; security failed.
+- CI run 48222734085: lint and all Python jobs passed. Python 3.12: 384 passed, one skipped, one warning.
+- Recovery run 48222734107: 26 passed in 3.11 seconds with pinned services.
+- Quality run 48222734091: both comparisons passed. NDCG 0.973 unchanged; p95 253 ms without journal, 236 ms with journal. Earlier baseline 138 ms. Track latency in M02; unchanged gates.
+- Security run 48222734106: static analysis, prompt regression and Docker security passed. Package audit and both Trivy scans reported zero findings.
+- Secrets job 148026739624: two historical and two current detections, both from identical acceptance prose in the two plan documents. Reviewed exact historical lines and current lines; they contain test metrics, workflow identifiers and plain status prose, not credentials. Reflow current prose; add only two exact historical locator exclusions. Seven prior owner-reviewed exclusions unchanged. No current-tree exclusion, rule change, path waiver or history rewrite.
+- Locator inventory failed on the fixed container mount prefix. Normalize current-tree paths under /repo only; reject other absolute paths, traversal and empty locations. Historical paths must remain relative. Six regression cases added; CI pending.
+- M01 remains draft until fresh exact-head CI, recovery, quality and security pass. No merge. M02 remains queued. Retain operational placeholder check before deployment.

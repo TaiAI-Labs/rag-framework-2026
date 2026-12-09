@@ -56,3 +56,23 @@ def test_stale_or_missing_review_rejected():
     review["decisions"].clear()
     with pytest.raises(ValueError, match="Incomplete"):
         review_status(report, review)
+
+
+def test_current_container_mount_normalizes_to_relative_locator():
+    relative = inventory([], [finding(File="docs/example.md", Commit="")])
+    mounted = inventory([], [finding(File="/repo/docs/example.md", Commit="")])
+    assert mounted == relative
+    assert mounted["findings"][0]["file"] == "docs/example.md"
+    assert mounted["review_required"] and not mounted["production_approved"]
+
+
+@pytest.mark.parametrize("path", ["/outside/example.md", "/repo/../outside",
+                                  "/repo//absolute", "/repo/"])
+def test_current_mount_rejects_unsafe_paths(path):
+    with pytest.raises(ValueError, match="Unsafe finding path"):
+        inventory([], [finding(File=path, Commit="")])
+
+
+def test_historical_mount_is_not_normalized():
+    with pytest.raises(ValueError, match="Unsafe finding path"):
+        inventory([finding(File="/repo/docs/example.md")], [])
