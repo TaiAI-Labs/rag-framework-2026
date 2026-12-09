@@ -1,5 +1,13 @@
 # Master Plan — 2026-12-09
 
+## M06 structural query candidate — post-merge base verified (2026-12-10)
+
+- M06a master 3cda8cc post-merge CI 48353698743 and Security 48353698819 both completed successfully; independently accepted storage only.
+- Add opt-in query_projection using the accepted SQLite storage schema. Verify caller-supplied expected projection and every normalized row in the same read transaction as exact-phrase lookup and indexed undirected breadth-first traversal. Depth 0–3, result cap 1–128, filter every visited node by work/edition, lexical ID order per layer, induced edges in original ordinal order, exact reachable and omitted counts. No inferred relations, no runtime wiring or migration.
+- Preserve full validation, including materialization of expected/normalized projection; no claim of memory or latency improvement. Benchmark against independent in-memory traversal on authored fixtures at 100/1000/4096 nodes, 18 queries each, zero-mismatch gate; report timings with asymmetric validation cost explicitly named. Retain original storage tests; new parity, filter, cycle, literal phrase, bounds, corruption, replacement, slot isolation and read-transaction tests.
+- Candidate remains draft pending fresh CI, dedicated structural workflow, security and applicable regressions. Original reviewed graph builder/index/disk/scale/crash acceptance remains mandatory; no M05b human or compression gate waiver. Issue #9 has no comments at inspection. Full original groups 4/10, plus M05a and M06a accepted. M07–M09 blockers and M10 deferred.
+
+
 ## M06a accepted and merged; structural query boundary — 2026-12-09
 
 - PR #12 candidate d810cbb against 9680e76 passed all fourteen workflows and 29 jobs; no skipped workflow steps. Standard CI 48350138832: 624 passed, one skipped, three warnings on Python 3.12. Structural run 48350139102: 20 passed in 0.90 seconds; exact synthetic scale parity at 100, 1000 and 4096 nodes; rollback, abrupt process exit, corruption rejection and private path tests passed. Recovery 48350139068: 26 passed.
