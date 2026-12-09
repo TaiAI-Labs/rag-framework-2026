@@ -1,0 +1,73 @@
+# Repository Consolidation & Modular Integration 1.0 — 2026-12-09
+
+Status: active, staged acceptance only. No production approval or merge yet.
+
+## Immutable source and scope
+- Main base: 4459ee1dc75169828490e0826e37813724852d16.
+- Archived integrated source: ea95934ce3444019d3268f8ae04604bed4ad7013; archive/pre-consolidation-2026-12-09. 171 commits, 427 changed files (98 src, 109 tests, 72 scripts, 65 evals, 52 docs, 21 .github, 2 deploy, 8 root).
+- PR #1 remains draft; its ongoing CI is not interrupted. At audit: 14 passed, 4 failed (NLI, local generation, mixed read/write, Security), Router queued. Archive is a ref, not a backup outside GitHub.
+- Historical milestone audit vs master: e85eb6f = 3 commits/14 files; 8891f64 = 5/21; 8abd58e = 17/63; e0a0bad = 24/112. GitHub compare caps file listing at 300 on large comparisons; 427 count from full PR file list.
+- First candidate uses complete tree of 8abd58e, not a path-only cherry-pick, preserving the coupled transaction/recovery APIs and tests. Overlay current Ubuntu Dockerfile, Compose, dependency manifests, security workflow, security scripts, locator tests and security docs from archived head. Do not treat historic acceptance or current whole-branch success as candidate acceptance. Old Debian comparator is manual only, not production fallback.
+- Standard CI trigger adapted to run once on pull_request and on master pushes, with same lint and Python matrix/tests; old quality and recovery gates preserved. Current full integrated container model/concurrency gate depends on later retrieval benchmark infrastructure; run it before production or when those dependencies are integrated; current security workflow is unchanged, including full-history Gitleaks --all. No scanner exclusions or security waivers.
+- No latest shared runtime source overlay: compare subsequent changes (including auth, API, vector store and RAG), identify missing security fixes and dependency closure before merge. Current runtime manifest and old source compatibility unverified; historical docs may describe earlier versions. Do not deploy candidate.
+
+## Dependency-based integration queue
+| Group | Scope and dependencies | State |
+|---|---|---|
+| M01 | Security hardening + transaction journal + disaster recovery, shared API/vector store, dependencies, runtime security | Draft extraction; fresh CI/security/recovery/quality and security parity review required |
+| M02 | Sparse/compact BM25, embedding cache, adaptive retrieval, lexical guard, real concurrency; requires M01 shared interfaces | Planned; exact dependency closure and guarded load quality |
+| M03 | Transaction optimization and mixed/sustained load; requires M01/M02 | Blocked: intermittent read/write transport failures |
+| M04 | Knowledge Library, catalog, outbox, sink, recovery; requires M01–M03 interfaces | Planned; mixed write and replay integrity required |
+| M05 | Hierarchical book semantics, identity, summary, evidence and review | Planned; inspect core/book exports and dependencies on M02/M04 |
+| M06 | Graph persistence/index/query, entity resolution, cross-book reviewed relations | Planned; depends on M05 and shared source identity |
+| M07 | Multilingual NLI and locked/bounded scoring | Blocked: model gates fail; independent labels absent |
+| M08 | Intelligent Router, budget, model selection and evidence adapters | Blocked: quality gates; depends on retrieval/NLI interfaces where used |
+| M09 | Local generation and abstractive synthesis | Blocked: real-model acceptance; depends on M05/M07 where used |
+| M10 | Automatic alias/relation inference, cross-book synthesis, deep review | Planned; depends on independently validated reasoning and book quality |
+
+Group boundaries provisional, not independently verified beyond first historical checkpoint and overlay inspection. Re-evaluate each diff and imports, shared files, packaging, fixtures, workflows, runtime behavior before staging next group. Avoid arbitrary path-only extraction. Do not split shared transaction/recovery API to meet file-count targets.
+
+## Merge gate
+For each group: exact candidate and base SHA, full diff review, dependency closure, fresh applicable non-skipped required tests/quality/security gates, rollback evidence, no unresolved applicable blocker, no changes since acceptance. Check actual master head immediately before squash; if changed, refresh candidate and revalidate. Keep previous source branch archived; no force push, no history rewrite, no auto-merge. After squash, validate master and build next candidate on the new master. Do not reopen the old giant PR for merge; retain it for history until residual migration is verified. Historical Gitleaks findings are repository-wide: verify each, rotate real credentials and use exact justified fingerprint exclusions only after owner evidence, never suppress by squashing. Require production acceptance separately from module acceptance. Use GitHub-hosted runners and stage one group at a time.
+
+## Initial checkpoint
+- Archive created, original PR preserved.
+- M01 candidate prepared; independent acceptance pending. No module merged.
+- Master Plan on this candidate includes historical evidence from integrated branch, not claims that those modules are present or accepted in M01. Master remains unchanged until gates pass.
+
+
+## M01 independent dependency and acceptance audit — 2026-12-09
+Exact initial candidate be927d80a05a71f4f20e9a0ae2fa3b23be355c1b, master 4459ee1dc75169828490e0826e37813724852d16, archive ea95934ce3444019d3268f8ae04604bed4ad7013. PR #4 draft; 69 changed files before repair. Archive ref independently confirmed identical to source; no history rewrite, ref deletion or master update.
+
+Compared Git blob identity of all 24 changed runtime source files between M01 and archived source: 21 byte-identical, three different. API app/jobs/body limit, all three auth modules, transaction journal, Markdown index, DR/encrypted backup, vector store, RAG security, cross-story/document-card/graph/multimodal helpers, monitoring, UI/cache unchanged from archive. Backup operations differs solely by an unused pathlib.Path import, confirmed by exact text equality after removing it; restore archived blob. Retriever differs in later BM25/adaptive/lexical coverage features (imports compact_bm25, sparse_bm25, adaptive_hybrid, lexical_coverage); advanced_rag differs in passing previous BM25/token/frequency caches to retriever. Keep both historical versions together in M01, move paired changes and their tests/dependencies to M02; no unsafe file-only overlay. No complete dynamic import analysis or future module closure claimed. Dependency manifests pyproject.toml and requirements.txt, Dockerfile, Compose, security workflow, smoke, inventory and the inspected security, transaction, DR tests are exact archived blobs. Existing pyproject extras recovery cryptography/httpx, api, qdrant, local-models and dev cover the declared M01 test installs; resolved transitive dependency security still requires fresh audit. Recovery workflow used floating qdrant:latest, restore exact archived pinned digest for source and target; no other workflow change. Full container model-concurrency suite remains later dependent; M01 recovery host tests do not replace that gate.
+
+Initial independent CI 48220569697: Python 3.11/3.12/3.13 PASS, Python 3.12 384 passed, 1 skipped; lint FAIL sole F401 backup_operations.py:13. DR 48220569752: 26 passed, four restored collections, synthetic backup 0.137s / restore+validation 5.544s (floating image, superseded by planned pinned revalidation). Security 48220569724: static and prompt PASS, current tree 0, full history 7, secrets job FAIL; Docker/quality pending at first inspection. No merge on these results.
+
+PR #3 remains draft, exact head 172ec452b6aa3d219956c3d2b4dee76d77b298a0; its recorded owner disposition classifies all seven historical locators as non-credentials and its Security run 48213792726 reports history 0/current 0, with all four jobs PASS. Stage exactly the seven unique commit:path:rule:line entries from that PR and the matching owner-disposition document on M01 repair candidate, without editing any scanner rule/path/threshold. This is scoped reuse of recorded classification, not independent verification of deployed credentials or a claim of fresh M01 acceptance. No broad allowlist, no history rewrite. Confirm deployments do not use either example placeholder as a live API key before production. If owner record is disputed, remove the relevant exclusion and require credential rotation; do not merge blocked module. Require exact new M01 scan and all other gates, review applicability of owner evidence, compare master/PR head and confirm independent acceptance before sequential squash. Preserve PR #3, issue #2 and archived refs; no closing issue or merge on basis of PR #3 alone.
+
+M01 repair staged on integration/m01-acceptance-repair-v1; base remains M01 candidate. Avoid interrupting active PR #4 gates; reconcile via expected-head fast-forward only after initial runs finish or explicitly record superseded results. Keep M02–M10 queued behind dependency-closed M01 and post-squash master validation. No module merged yet.
+
+
+## M01 initial acceptance complete; repaired candidate revalidation
+Initial M01 at be927d8: two of four workflows passed.
+- DR run 48220569752 and Quality run 48220569748 passed.
+- CI run 48220569697 failed only lint F401. All three Python versions passed.
+- Python 3.12: 384 passed, one skipped. DR: 26 passed across four collections.
+- Quality: recall 0.979; NDCG 0.973; evidence recall 0.909 with and without journal.
+- Earlier baseline p95 138 ms; candidate 211 ms; journal 216 ms. Preserve latency evidence for M02.
+- Runtime job 148019381415 passed. Both Trivy scans and package audit reported zero findings.
+- Production Compose smoke checks and restart persistence passed.
+- Initial historical scan reported seven findings; current scan reported zero.
+- Repair included the archived lint correction, pinned DR services and seven owner-reviewed historical exclusions.
+- Original archive and master remained unchanged. Fresh checks required.
+
+
+## M01 second independent acceptance — fdb3339
+- Four workflows finished. CI, recovery and quality passed; security failed.
+- CI run 48222734085: lint and all Python jobs passed. Python 3.12: 384 passed, one skipped, one warning.
+- Recovery run 48222734107: 26 passed in 3.11 seconds with pinned services.
+- Quality run 48222734091: both comparisons passed. NDCG 0.973 unchanged; p95 253 ms without journal, 236 ms with journal. Earlier baseline 138 ms. Track latency in M02; unchanged gates.
+- Security run 48222734106: static analysis, prompt regression and Docker security passed. Package audit and both Trivy scans reported zero findings.
+- Secrets job 148026739624: two historical and two current detections, both from identical acceptance prose in the two plan documents. Reviewed exact historical lines and current lines; they contain test metrics, workflow identifiers and plain status prose, not credentials. Reflow current prose; add only two exact historical locator exclusions. Seven prior owner-reviewed exclusions unchanged. No current-tree exclusion, rule change, path waiver or history rewrite.
+- Locator inventory failed on the fixed container mount prefix. Normalize current-tree paths under /repo only; reject other absolute paths, traversal and empty locations. Historical paths must remain relative. Six regression cases added; CI pending.
+- M01 remains draft until fresh exact-head CI, recovery, quality and security pass. No merge. M02 remains queued. Retain operational placeholder check before deployment.
