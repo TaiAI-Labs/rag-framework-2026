@@ -30,3 +30,7 @@ Graph CLI scripts/book_knowledge_graph.py and review CLI scripts/book_cross_book
 6. Fresh exact-head CI, security, applicable graph/rollback and existing regression checks; no merge with blockers. Keep M07 NLI, M08 Router, M09 generation, M10 advanced reasoning and release gates separate. No new runtime defaults.
 
 This plan records inspected imports and tests, not implemented M06 or verified runtime results.
+
+## Fixture isolation checkpoint
+
+Three entity test files import `fixture` from `tests/test_book_cross_book_relations.py`, whose top-level imports pull in the deferred relation CLI and runtime. Their consumers discard the relation pair list and relation labels. Build a shared test-only fixture from identical authored entries, frozen claim reviews and topics, using `prepare_cross_book_review` directly for the topic bundle digest. Return only entries, topics, claim reviews and topic reviews; adapt those three import/unpack call sites, keep assertions unchanged. Validate equality of the topic bundle digest and source-bound claims against the archived fixture before restoring. Keep relation tests and semantic matching in M10; do not copy their runtime dependency just for a test. Exact candidate blob inventory and original graph benchmark commands are in `docs/m06-staging-inventory.json`. No code staged; remaining dynamic audit and all tests require the accepted M05 base.

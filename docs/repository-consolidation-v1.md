@@ -1,5 +1,13 @@
 # Repository Consolidation & Modular Integration 1.0 — 2026-12-09
 
+## M05 security retry passed; M06 staging inventory prepared (2026-12-09)
+
+- PR #8 exact head 035e13d: all 14 workflows now completed successfully. Security run 48297996788 retried successfully, Docker job 148398276947 passed actual pinned production image build, resolved runtime dependency audit, independent filesystem scan and verification of both Ubuntu scanner reports with no HIGH/CRITICAL findings; static analysis, secrets and prompt regression also succeeded. Prior mirror-size mismatch retained as historical failure. Standard CI 848 passed/1 skipped/3 warnings. No source or security policy change.
+- Issue #9 still has no comments at inspection. Human acceptance, source rights and independent reviewer labels not established. Rechecking the six permanent source links from this environment failed; no new source verification claim. Compression experiment remains failed and opt-in only. Automated workflow success does not override either quality limitation.
+- Prepared M06 archived blob inventory (23 paths) and fixture isolation design, on planning branch only. No M06 implementation or merge; no transitive M10 relationship matching. Keep exact M05 head 035e13d unchanged, master 20406aa unchanged; 4/10 modules verified.
+- Next executable step requires actual owner-approved corpus and two independent readers per Issue #9; no invented labels. Once acceptance and all exact-head gates pass, squash M05 and verify master before restoring M06. Do not trigger another full benchmark cycle merely to record this checkpoint.
+
+
 ## M05 exact-head security retry and M06 preflight — 2026-12-09
 
 - PR #8 head 035e13d: 14 completed workflows, 13 passed, Security failed. Docker job 148282397092 failed during apt-get update, Ubuntu noble-security Packages.gz size 1612429 vs signed metadata 1612428, apt exit 100; this is an upstream mirror/index consistency failure before container vulnerability scanning, not evidence of a new vulnerability or a successful scan. Static analysis, secrets and prompt regression passed.

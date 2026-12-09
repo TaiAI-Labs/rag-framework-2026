@@ -1,0 +1,148 @@
+{
+  "schema": "m06-staging-inventory-v1",
+  "status": "planning_only",
+  "archive": "ea95934ce3444019d3268f8ae04604bed4ad7013",
+  "prerequisite": "M05 merged and post-merge verified",
+  "paths": [
+    {
+      "path": "src/books/cross_book_review.py",
+      "sha": "2e68f8c346cb7e2cffd24b4b3e77ead2dcb02fcf",
+      "restore": "exact_archived_blob"
+    },
+    {
+      "path": "src/books/book_knowledge_graph.py",
+      "sha": "b8247119bd6b251e2ef3dcf00c08bd4f6b6d202d",
+      "restore": "exact_archived_blob"
+    },
+    {
+      "path": "src/books/entity_attribute_binding.py",
+      "sha": "5604698d8245b395dea452b1dbd2ab203334cc04",
+      "restore": "exact_archived_blob"
+    },
+    {
+      "path": "src/books/entity_resolution.py",
+      "sha": "6a2b92be05bd741622d3fc6406551e4675cbba8c",
+      "restore": "exact_archived_blob"
+    },
+    {
+      "path": "src/books/automatic_entity_extraction.py",
+      "sha": "ab1883846435d76e7741e98ed58a73b736efd8c0",
+      "restore": "exact_archived_blob"
+    },
+    {
+      "path": "src/books/book_graph_store.py",
+      "sha": "88ebe30f2572443ee50d9fe410568dd5ccb98554",
+      "restore": "exact_archived_blob"
+    },
+    {
+      "path": "src/books/book_graph_index.py",
+      "sha": "45e8300c1e080a9294b15ab06089fdc093707f80",
+      "restore": "exact_archived_blob"
+    },
+    {
+      "path": "src/books/book_graph_persistent_index.py",
+      "sha": "5b2b7f83c45d389d061ceef3ec6e3a46b76b5f89",
+      "restore": "exact_archived_blob"
+    },
+    {
+      "path": "src/books/book_graph_disk_query.py",
+      "sha": "68eeb0f80b0357a855b097b2fa54d35db5ec9b0e",
+      "restore": "exact_archived_blob"
+    },
+    {
+      "path": "scripts/book_knowledge_graph.py",
+      "sha": "ee399d327803030e769abaef5489c9c16d840cc9",
+      "restore": "exact_archived_blob"
+    },
+    {
+      "path": "scripts/book_cross_book_review.py",
+      "sha": "97b92f134aa6beee5fc4d550bfdf530960dc5f38",
+      "restore": "exact_archived_blob"
+    },
+    {
+      "path": "scripts/benchmark_book_graph_disk.py",
+      "sha": "bbbed18fb806ced9875ccba572a541b5754b4099",
+      "restore": "exact_archived_blob"
+    },
+    {
+      "path": "scripts/benchmark_book_graph_scale.py",
+      "sha": "a42e58f250c1d2d5ee47f2dfb7d31054601e3bf6",
+      "restore": "exact_archived_blob"
+    },
+    {
+      "path": "tests/test_book_knowledge_graph.py",
+      "sha": "7118b13cd7edc82ea976130c2a961710cc2ffb92",
+      "restore": "exact_archived_blob"
+    },
+    {
+      "path": "tests/test_book_graph_store.py",
+      "sha": "39cc565982b4187602824dfec44f5193b6fba152",
+      "restore": "exact_archived_blob"
+    },
+    {
+      "path": "tests/test_book_graph_index.py",
+      "sha": "fae364fdbd95f35516ae1cb7f1e6cc0f3f812844",
+      "restore": "exact_archived_blob"
+    },
+    {
+      "path": "tests/test_book_graph_persistent_index.py",
+      "sha": "c83831938e480b544de8444372d6f3d1a54fb045",
+      "restore": "exact_archived_blob"
+    },
+    {
+      "path": "tests/test_book_graph_disk_query.py",
+      "sha": "858cf622a7aa1c0483f0bd61dd899432f6615b65",
+      "restore": "exact_archived_blob"
+    },
+    {
+      "path": "tests/test_book_graph_crash_recovery.py",
+      "sha": "81db1ab2a4241757e7403078bca463115a32d8b2",
+      "restore": "exact_archived_blob"
+    },
+    {
+      "path": "tests/test_book_cross_book_review.py",
+      "sha": "cec4318c5442ed770dc7d419dee4472dbe346d23",
+      "restore": "exact_archived_blob"
+    },
+    {
+      "path": "tests/test_book_entity_attribute_binding.py",
+      "sha": "9403dc3d0348d32cd685b06a4127aa793da425b3",
+      "restore": "adapt_fixture_import_only"
+    },
+    {
+      "path": "tests/test_book_entity_resolution.py",
+      "sha": "0551369e7f8c1e0a2af6275293625d13c18318b4",
+      "restore": "adapt_fixture_import_only"
+    },
+    {
+      "path": "tests/test_book_automatic_entity_extraction.py",
+      "sha": "7154d0231954f2faaab4303f0dccef4c8cba44e9",
+      "restore": "adapt_fixture_import_only"
+    }
+  ],
+  "deferred": [
+    {
+      "path": "src/books/cross_book_relations.py",
+      "sha": "ea49817dd0b6b75a4621378c67dddb0c587d956e"
+    },
+    {
+      "path": "src/books/cross_book_semantic_matching.py",
+      "sha": "b258b6adbd99859b09cbb12c240f3fea6b315127"
+    },
+    {
+      "path": "tests/test_book_cross_book_relations.py",
+      "sha": "a492717937517300ebb43bf2ceddda0206c3d54c"
+    },
+    {
+      "path": "scripts/book_cross_book_relations.py",
+      "sha": "2bb44452bf26b122ffe9143fe77785f99667be26"
+    }
+  ],
+  "fixture_design": "Extract shared first part of archived fixture up to topics; use prepare_cross_book_review directly to bind topic labels to topic bundle digest, preserve original entries and claim labels, adapt three entity test call sites to four values; retain archived M10 relation fixture and tests. Verify parity and all original assertions. No runtime relation import.",
+  "commands": [
+    "python -m pytest -v tests/test_book_knowledge_graph.py tests/test_book_graph_store.py tests/test_book_graph_index.py tests/test_book_graph_persistent_index.py tests/test_book_graph_disk_query.py tests/test_book_graph_crash_recovery.py tests/test_book_cross_book_review.py tests/test_book_entity_attribute_binding.py tests/test_book_entity_resolution.py tests/test_book_automatic_entity_extraction.py",
+    "python -m scripts.benchmark_book_graph_disk --out book-graph-disk.json",
+    "python -m scripts.benchmark_book_graph_scale > book-graph-scale.jsonl"
+  ],
+  "notes": "Archive blob identities recorded from prior read-only inspection. This is not full dynamic dependency or runtime validation. Create new dedicated shared fixture and workflow after M05 approval."
+}
