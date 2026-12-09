@@ -1,0 +1,7 @@
+# M06a — Structural graph projection storage
+
+A deliberately independent storage contract for a trusted local operator, not the reviewed book graph API. The new module holds a narrow structural projection: nodes with id, work, edition and text; edges with id, source, target and relation; literal lookup hits with phrase and node id. These fields are caller data, not verified claims or relations. The exact expected projection must be reconstructed by the caller on every read. The later reviewed adapter must rebuild from original source and frozen reviews and retain the archived source validation; it must not substitute a stored payload as its expected input.
+
+The database uses an atomic compare-and-swap transaction for snapshot and normalized rows. Canonical JSON digests are integrity checks, not authentication or encryption. File permissions assume a trusted private directory. Do not treat this as a hostile-filesystem sandbox. No automatic repair of inconsistent previous state. Limits: 32 MiB canonical payload, 4096 nodes, 8192 edges, 65536 hits. The tests use authored structural fixtures, including abrupt process exit and exact projection parity at 100/1000/4096 nodes. No latency improvement or reviewed graph quality claim.
+
+The original book graph builder, graph store, persistent index, disk query, cross-book reasoning and source-bound acceptance remain deferred. No runtime API wiring or data migration. Keep the original archived benchmarks and independent review gates; M06a cannot satisfy those gates.
