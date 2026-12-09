@@ -1,5 +1,38 @@
 # Master Plan — 2026-12-09
 
+## Latest consolidation checkpoint — M04 accepted, M05 dependency review
+
+M04 PR #7 accepted on 8dbbabe against c1ad4e4. All 11 workflows and 33 jobs passed. Standard CI 48259753195: 502 passed, one skipped, one warning. Catalog run 48259753225: 33 functional tests and seven subsequent jobs passed. Catalog scale at 100k used synthetic documents and a memory sink; ingest 76.51s, 1307.05 docs/s, put p95 8.88ms, outbox 559.74 events/s, backup 0.612s and restore 0.621s. Vector batch 10k used synthetic embeddings; 23.64s, 422.93 docs/s. Real BGE-M3 lifecycle passed; guarded scale 15.83s (16.17 docs/s), evidence recall 1.0, NDCG 0.967824 on the fixture. No production-scale real-model claim. DR 48259753164: 26 passed, four collections. Security 48259753369: zero historical and current findings. Ubuntu 48259753192: zero package audit and HIGH/CRITICAL scan findings, 12 model comparisons and 26 recovery tests passed. All triggered retrieval and mixed regression workflows passed. No default promotion or production migration.
+
+Squash merge created 20406aa on master, exact same Git tree as accepted candidate and sole parent c1ad4e4. Archive verified preserved; no unresolved review threads returned. Post-merge CI 48264972142 and security 48264972052 pending at verification. Do not stage M05 implementation until both pass.
+
+### M05 dependency preflight — Book Intelligence and evidence review
+
+- Scope: book structure, formats, identity, citation integrity, hierarchical extractive summary, windowing/checkpoints, evidence selection, claim review, multi-level summary, deep reading, critical review and argument mapping.
+- Preserve deterministic synthesis and validation separately from real-model generation. Synthetic claim protocol tests are not local generator quality approval.
+- Existing book workflow mixes graph, cross-book and generation-related tests. Split by dependency closure, retain every applicable command and move deferred checks to their owning modules; no silent deletion.
+- Identity workflow has independent identity and citation tests and benchmarks. Review protocol workflow verifies the review CLI and protocol tests; this is not independent human-label acceptance.
+- Hierarchical summary directly imports core book intelligence. Multi-level summary depends on claim review and synthesis; deep reading depends on multi-level summary and review protocol; critical review shares synthesis; argument map depends on critical review.
+- Semantic selection imports quarantine_request and validate_quarantined_completion from local_generator; that module imports abstractive protocol, local model lock and local model assets. Isolate pure quarantine/validation helpers or explicitly retain dependency-only helpers with no model dispatch/default promotion; verify exact parity and import tests.
+- BookSemanticScorer currently imports SemanticEvidenceAdapter. That adapter imports integrated_router, intelligent_router, local_sentence_adapter and pinned model assets. Do not integrate unaccepted M08 router simply to satisfy M05 imports. Inspect the scorer contract and extract a narrow locked scoring dependency if feasible, preserving model revision, manifests, offline verification, bounds and quality thresholds. Otherwise keep real semantic acceptance blocked and explicitly separate independently accepted deterministic foundation from it.
+- Book semantic benchmark also imports pinned manifests, scorer/model assets, and semantic compression; retain the real gate after dependency resolution. Do not fake model scores or substitute synthetic tests.
+- Cross-book semantic matching depends on reviewed relations and cross-book review. Entity resolution depends on entity attribute binding. Keep graph/entity/cross-book relationship features for M06/M10 per dependency audit.
+- Local generation quality stays M09; independent NLI quality stays M07. No merge of blocked behavior by transitive import.
+- Need full fixture, packaging, local import and regression audit before candidate. Preserve legacy runtime and security. No production approval.
+- This is preliminary dependency review, not implementation or complete dependency closure.
+
+| Module | Current state |
+|---|---|
+| M01–M03 | Merged and post-merge verified |
+| M04 | Merged; post-merge checks pending |
+| M05 | Dependency preflight; semantic coupling identified |
+| M06 | Waiting on M05 |
+| M07–M09 | Model quality blockers |
+| M10 | Planned |
+
+Earlier sections retain historical evidence. Current checkpoint supersedes old statuses.
+
+
 ## M04 integration acceptance — 2026-12-09
 
 - M04 accepted on 8dbbabe, PR #7, against c1ad4e4.
