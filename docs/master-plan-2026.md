@@ -1,5 +1,22 @@
 # Master Plan — 2026-12-09
 
+## M05 selection and compression closure — 2026-12-09
+
+- Foundation 87f817c: all 13 workflows passed. M04 master remains accepted at 20406aa.
+- Parallel increment 824c037 restores claim synthesis, multi-level summary, deep reading, argument mapping, real-book protocol and locked semantic scoring.
+- On 824c037, standard CI, book foundation, identity, independent review protocol, recovery and real semantic workflow passed at inspection. Other workflows were still running.
+- Preserve that increment; do not overwrite its isolated scorer or quarantine implementation.
+- Restore lexical, budgeted lexical, partitioned budget selection, compression and budget review, five CLI/challenge scripts and their associated tests from the archive.
+- Selection imports use the already isolated quarantine_validation helper; no Local Generator or Router dispatch.
+- Restore constrained-selection tests except the local-generator holdout gate, which remains mandatory in M09. Restore numbered-source tests in a separate test file.
+- Add all ten selection/compression/numbered-source test files to the existing foundation workflow, retaining earlier tests and benchmarks.
+- No model revision, quality thresholds, security rule, runtime default or protected master changes.
+- Require fresh exact-head regression, semantic, identity and review protocol checks. Independent human labels for real-book review remain missing; protocol tests cannot certify human review.
+- Keep compression experiment verdict separate from hierarchy verdict. No promotion of unaccepted compression or local generation.
+- M05 remains draft. Do not merge before complete gate review and resolution of independent review requirement.
+
+
+
 ## Latest checkpoint — M05 foundation verified; dependency isolation and deep reading candidate (2026-12-09)
 
 - PR #8 foundation on 87f817c passed all thirteen workflows and 28 jobs. Python 3.12 CI: 604 passed, one skipped, three warnings. Foundation: 71 tests passed; identity/citation: 20; independent review protocol: 11. Long window fixture: 192 windows, 384 verified citations; checkpoint fixture reused six chapters and recomputed six; identity/citation fixture: 96 citations, semantic verification false. These are fixture/protocol results, not independent book-quality approval.

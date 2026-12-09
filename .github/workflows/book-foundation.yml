@@ -32,6 +32,7 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: python -m pytest -v tests/test_book_intelligence.py tests/test_book_windowed_summary.py tests/test_book_structure.py tests/test_book_formats.py tests/test_book_checkpoint.py tests/test_hierarchical_book_summary.py
       - run: python -m pytest -v tests/test_book_abstractive.py tests/test_book_synthesis.py tests/test_book_evidence_review.py tests/test_book_claim_review_protocol.py tests/test_book_claim_review_cli.py tests/test_book_semantic_verification.py tests/test_book_multilevel_summary.py tests/test_book_deep_reading.py tests/test_book_critical_review.py tests/test_book_argument_map.py tests/test_book_quarantine_review.py tests/test_book_contextual_quarantine.py tests/test_book_real_suite.py tests/test_book_dependency_isolation.py
+      - run: python -m pytest -v tests/test_book_compression_review.py tests/test_book_budget_review.py tests/test_book_budget_selection_challenge.py tests/test_book_budgeted_lexical_selection.py tests/test_book_partitioned_budget_selection.py tests/test_book_partition_selection_challenge.py tests/test_book_tight_budget_comparison.py tests/test_book_lexical_selection.py tests/test_book_constrained_selection.py tests/test_book_numbered_source.py
       - run: python -m scripts.benchmark_book_abstractive --out book-abstractive.json
       - run: python -m scripts.benchmark_book_intelligence --out book-intelligence.json
       - run: python -m scripts.benchmark_book_windows --out book-windows.json
