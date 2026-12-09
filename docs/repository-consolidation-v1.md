@@ -1,5 +1,14 @@
 # Repository Consolidation & Modular Integration 1.0 — 2026-12-09
 
+## M05 exact-head security retry and M06 preflight — 2026-12-09
+
+- PR #8 head 035e13d: 14 completed workflows, 13 passed, Security failed. Docker job 148282397092 failed during apt-get update, Ubuntu noble-security Packages.gz size 1612429 vs signed metadata 1612428, apt exit 100; this is an upstream mirror/index consistency failure before container vulnerability scanning, not evidence of a new vulnerability or a successful scan. Static analysis, secrets and prompt regression passed.
+- Retried only the failed Docker job on run 48297996788, accepted by GitHub, in progress at inspection. Preserve digest, signature and scanner rules; no Dockerfile change, no bypass, no full benchmark rerun.
+- Issue #9 has no comments at inspection; independent human evidence remains missing. Compression diagnostic still unpromoted. Master 20406aa unchanged; no merge.
+- Read-only M06 archive dependency audit completed for graph, persistence and entity paths; see docs/m06-dependency-preflight.md. It exposes cross-book review as a required graph dependency, not a reason to promote advanced cross-book reasoning prematurely.
+- This checkpoint is intentionally stored on planning/m06-dependency-audit based on 035e13d, docs only, no integration PR; prevents invalidating the M05 exact-head retry. Integrate planning documentation when the sequential gate allows. M06 implementation must await M05 acceptance; no scope or threshold change.
+
+
 ## M05 independent review tooling verified — owner evidence pending (2026-12-09)
 
 - Exact PR #8 head 371eef1 passed all 14 workflows and 29 jobs. Python 3.12 CI run 48293964220: 848 passed, one skipped, three warnings. Independent review protocol run 48293964089: 33 passed. Foundation: 295 tests and all four benchmark commands passed.
