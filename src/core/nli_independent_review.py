@@ -4,6 +4,7 @@ import json
 import unicodedata
 
 from src.core.nli_evidence_pilot import LABELS, MIN_MARGIN, evaluate
+from src.core.nli_consensus_diagnostic import compare_consensus
 
 REVIEW_LABELS = (*LABELS, "uncertain")
 
@@ -124,6 +125,7 @@ def compare_reviewed(sources, proposals, reviews, scorers, previous=()):
     results = {name: evaluate(cases, scorer(pairs), MIN_MARGIN) for name, scorer in scorers.items()}
     a, b = results["baseline"], results["candidate"]
     return {**{k: v for k, v in status.items() if k != "cases"}, "metrics": results,
+            "consensus_diagnostic": compare_consensus(cases, a, b),
             "candidate_screen_passed": b["passed"] and b["correct"] >= a["correct"]
                 and b["accepted_entailment"] >= a["accepted_entailment"],
             "model_identity_verified": False}
