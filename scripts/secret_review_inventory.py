@@ -15,7 +15,13 @@ def locator(item, history):
         raise ValueError("Invalid finding rule")
     if not isinstance(file, str) or not re.fullmatch(r"[a-zA-Z0-9_./-]{1,512}", file):
         raise ValueError("Unsupported finding path")
-    if PurePosixPath(file).is_absolute() or ".." in PurePosixPath(file).parts:
+    # Gitleaks dir scans the read-only checkout mounted at /repo. Only the
+    # current-tree scanner may emit that exact absolute mount prefix.
+    if not history and file.startswith("/repo/"):
+        file = file[len("/repo/"):]
+        if any(part in ("", ".", "..") for part in file.split("/")):
+            raise ValueError("Unsafe finding path")
+    if not file or PurePosixPath(file).is_absolute() or ".." in PurePosixPath(file).parts:
         raise ValueError("Unsafe finding path")
     if type(line) is not int or line < 1:
         raise ValueError("Invalid finding location")
