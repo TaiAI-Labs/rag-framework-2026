@@ -103,3 +103,90 @@ def test_cli_private_output(tmp_path, capsys):
     assert "Thử nghiệm" not in capsys.readouterr().out
     with pytest.raises(FileExistsError):
         main(argv)
+
+
+def test_private_locked_score_roles_and_unlabeled_pairs(tmp_path, monkeypatch):
+    import os
+    import sys
+    from types import SimpleNamespace
+    from scripts.nli_independent_review import (
+        BASELINE_REVISION, CANDIDATE_REVISION, score_private,
+    )
+    from scripts import benchmark_nli_candidate as loader
+    sources, proposals = inputs()
+    declarations = reviews(sources, proposals)
+    baseline, candidate = tmp_path / BASELINE_REVISION, tmp_path / CANDIDATE_REVISION
+    baseline.mkdir()
+    candidate.mkdir()
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    for key in ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE", "HF_HUB_DISABLE_TELEMETRY",
+                "RAG_DISABLE_DOTENV", "TOKENIZERS_PARALLELISM"):
+        monkeypatch.setenv(key, "0")
+    events = []
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(
+        set_num_threads=lambda _: None, set_num_interop_threads=lambda _: None))
+
+    def verify(path, architecture):
+        assert architecture == "deberta-v2"
+        assert os.environ["HF_HUB_OFFLINE"] == "1"
+        events.append(("verify", path.name))
+        return path
+
+    def infer(path, pairs, architecture):
+        assert len(events) >= 2 and events[:2] == [
+            ("verify", BASELINE_REVISION), ("verify", CANDIDATE_REVISION)]
+        assert len(pairs) == 36 and all(len(pair) == 2 for pair in pairs)
+        assert all(pair[1].startswith("Giả thuyết") for pair in pairs)
+        events.append(("infer", path.name))
+        return [[3 if j == i % 3 else 0 for j in range(3)] for i in range(36)], {}
+
+    monkeypatch.setattr(loader, "verify_candidate_path", verify)
+    monkeypatch.setattr(loader, "score_pairs", infer)
+    result = score_private({"sources": sources, "proposals": proposals},
+                           declarations, [], baseline, candidate)
+    assert result["candidate_screen_passed"] and result["model_identity_verified"]
+    assert result["model_revisions"] == {"baseline": BASELINE_REVISION,
+                                         "candidate": CANDIDATE_REVISION}
+    assert not result["production_approved"] and not result["reviewer_independence_verified"]
+    assert "cases" not in result
+    assert events[-2:] == [("infer", BASELINE_REVISION), ("infer", CANDIDATE_REVISION)]
+
+
+def test_private_score_rejects_ci(monkeypatch, tmp_path):
+    from scripts.nli_independent_review import score_private
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    with pytest.raises(RuntimeError, match="not allowed"):
+        score_private({}, [], [], tmp_path, tmp_path)
+
+
+def test_private_score_rejects_unresolved_before_path_access(monkeypatch, tmp_path):
+    from scripts.nli_independent_review import score_private
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    sources, proposals = inputs()
+    declarations = reviews(sources, proposals)
+    declarations[1]["labels"]["p0-0"] = "uncertain"
+    with pytest.raises(ValueError, match="not ready"):
+        score_private({"sources": sources, "proposals": proposals}, declarations, [],
+                      tmp_path / "missing", tmp_path / "missing")
+
+
+def test_private_score_rejects_swapped_models(monkeypatch, tmp_path):
+    from scripts.nli_independent_review import (
+        BASELINE_REVISION, CANDIDATE_REVISION, score_private,
+    )
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    sources, proposals = inputs()
+    baseline, candidate = tmp_path / BASELINE_REVISION, tmp_path / CANDIDATE_REVISION
+    baseline.mkdir()
+    candidate.mkdir()
+    with pytest.raises(ValueError, match="revision for role"):
+        score_private({"sources": sources, "proposals": proposals},
+                      reviews(sources, proposals), [], candidate, baseline)
+
+
+def test_locked_pair_scorer_rejects_labels_or_partial_before_loading(tmp_path):
+    from scripts.benchmark_nli_candidate import score_pairs
+    for pairs in ([("premise", "hypothesis")] * 35,
+                  [("premise", "hypothesis", "entailment")] * 36):
+        with pytest.raises(ValueError, match="36 unlabeled"):
+            score_pairs(tmp_path / "missing", pairs, "deberta-v2")
