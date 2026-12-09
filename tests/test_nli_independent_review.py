@@ -190,3 +190,57 @@ def test_locked_pair_scorer_rejects_labels_or_partial_before_loading(tmp_path):
                   [("premise", "hypothesis", "entailment")] * 36):
         with pytest.raises(ValueError, match="36 unlabeled"):
             score_pairs(tmp_path / "missing", pairs, "deberta-v2")
+
+
+def test_nli_preflight_rejects_late_oversized_pair(monkeypatch):
+    from types import SimpleNamespace
+    from scripts import benchmark_nli_candidate as loader
+    monkeypatch.setattr(loader, "monotonic", lambda: 0)
+    seen = []
+
+    def tokenizer(premise, hypothesis, **kwargs):
+        assert kwargs == {"return_tensors": "pt", "truncation": False}
+        seen.append((premise, hypothesis))
+        return {"input_ids": SimpleNamespace(shape=(1, 513 if len(seen) == 36 else 512))}
+
+    with pytest.raises(ValueError, match="token bound"):
+        loader._prepare_pairs(tokenizer, [("p", "h")] * 36, 180)
+    assert len(seen) == 36
+
+
+def test_nli_preflight_preserves_order_and_exact_token_boundary(monkeypatch):
+    from types import SimpleNamespace
+    from scripts import benchmark_nli_candidate as loader
+    monkeypatch.setattr(loader, "monotonic", lambda: 0)
+
+    def tokenizer(premise, hypothesis, **kwargs):
+        assert kwargs["truncation"] is False
+        return {"input_ids": SimpleNamespace(shape=(1, 512), premise=premise, hypothesis=hypothesis)}
+
+    pairs = [(str(i), str(i+1)) for i in range(36)]
+    prepared = loader._prepare_pairs(tokenizer, pairs, 180)
+    assert [(row["input_ids"].premise, row["input_ids"].hypothesis)
+            for row, _ in prepared] == pairs
+
+
+def test_nli_preflight_deadline_before_encoding(monkeypatch):
+    from scripts import benchmark_nli_candidate as loader
+    monkeypatch.setattr(loader, "monotonic", lambda: 180)
+    def forbidden(*args, **kwargs):
+        pytest.fail("Tokenizer invoked after deadline")
+    with pytest.raises(TimeoutError, match="preflight"):
+        loader._prepare_pairs(forbidden, [("p", "h")] * 36, 180)
+
+
+@pytest.mark.parametrize("clock_values,expected_calls", [([180], 0), ([0, 180], 1)])
+def test_nli_forward_deadline_rejects_partial_results(monkeypatch, clock_values, expected_calls):
+    from scripts import benchmark_nli_candidate as loader
+    ticks = iter(clock_values)
+    monkeypatch.setattr(loader, "monotonic", lambda: next(ticks))
+    calls = []
+    def model(**kwargs):
+        calls.append(kwargs)
+        return None
+    with pytest.raises(TimeoutError, match="deadline"):
+        loader._score_prepared(model, [({"input_ids": 1}, 0)], 180)
+    assert len(calls) == expected_calls

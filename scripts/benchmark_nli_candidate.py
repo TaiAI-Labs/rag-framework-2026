@@ -4,7 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
-from time import perf_counter
+from time import perf_counter, monotonic
 
 from src.core.local_model_assets import verify_locked_snapshot, verify_snapshot_manifest
 from src.core.nli_evidence_pilot import LABELS, evaluate
@@ -40,6 +40,40 @@ def verify_candidate_path(path, architecture):
         raise ValueError("Unapproved NLI revision or architecture")
     verify_locked_snapshot(path, path.name, candidate_manifest(path.name))
     return path
+
+
+def _prepare_pairs(tokenizer, pairs, deadline):
+    """Preflight every encoded pair before any forward call; never truncate."""
+    prepared = []
+    for premise, hypothesis in pairs:
+        if monotonic() >= deadline:
+            raise TimeoutError("NLI scoring deadline exceeded during preflight")
+        start = perf_counter()
+        inputs = tokenizer(premise, hypothesis, return_tensors="pt", truncation=False)
+        if not 1 <= inputs["input_ids"].shape[-1] <= 512:
+            raise ValueError("Candidate pair exceeds token bound")
+        prepared.append((inputs, (perf_counter() - start) * 1000))
+    if monotonic() >= deadline:
+        raise TimeoutError("NLI scoring deadline exceeded during preflight")
+    return prepared
+
+
+def _score_prepared(model, prepared, deadline):
+    """Cooperative bound, checked before and after every model forward."""
+    results, times = [], []
+    for inputs, encode_ms in prepared:
+        if monotonic() >= deadline:
+            raise TimeoutError("NLI scoring deadline exceeded")
+        start = perf_counter()
+        output = model(**inputs, return_dict=True)
+        if monotonic() >= deadline:
+            raise TimeoutError("NLI scoring deadline exceeded")
+        logits = output.logits
+        if tuple(logits.shape) != (1, 3):
+            raise ValueError("Unexpected candidate logit shape")
+        results.append(logits[0].float().tolist())
+        times.append(encode_ms + (perf_counter() - start) * 1000)
+    return results, times
 
 
 def score_pairs(path, pairs, architecture):
@@ -81,19 +115,10 @@ def score_pairs(path, pairs, architecture):
     if tuple(model.config.id2label[i].casefold() for i in range(3)) != LABELS:
         raise ValueError("Unexpected candidate label order")
     init = perf_counter() - start
-    results, times = [], []
+    deadline = monotonic() + 180.0
+    prepared = _prepare_pairs(tokenizer, pairs, deadline)
     with torch.inference_mode():
-        for premise, hypothesis in pairs:
-            start = perf_counter()
-            inputs = tokenizer(premise, hypothesis, return_tensors="pt",
-                               truncation=False)
-            if not 1 <= inputs["input_ids"].shape[-1] <= 512:
-                raise ValueError("Candidate pair exceeds token bound")
-            logits = model(**inputs, return_dict=True).logits
-            if tuple(logits.shape) != (1, 3):
-                raise ValueError("Unexpected candidate logit shape")
-            results.append(logits[0].float().tolist())
-            times.append((perf_counter() - start) * 1000)
+        results, times = _score_prepared(model, prepared, deadline)
     return results, {"init_seconds": init,
                      "latency_p95_ms": sorted(times)[(95 * len(times) + 99) // 100 - 1]}
 
