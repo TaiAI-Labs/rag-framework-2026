@@ -42,7 +42,12 @@ def verify_candidate_path(path, architecture):
     return path
 
 
-def score(path, cases, architecture):
+def score_pairs(path, pairs, architecture):
+    """Score only unlabeled pairs using the existing locked local loader."""
+    if len(pairs) != 36 or any(not isinstance(pair, (tuple, list)) or len(pair) != 2
+                               or any(not isinstance(value, str) or not value.strip()
+                                      for value in pair) for pair in pairs):
+        raise ValueError("Exactly 36 unlabeled NLI pairs required")
     path = verify_candidate_path(path, architecture)
     import torch
     from transformers import AutoModelForSequenceClassification, AutoTokenizer
@@ -78,9 +83,9 @@ def score(path, cases, architecture):
     init = perf_counter() - start
     results, times = [], []
     with torch.inference_mode():
-        for case in cases:
+        for premise, hypothesis in pairs:
             start = perf_counter()
-            inputs = tokenizer(case["premise"], case["hypothesis"], return_tensors="pt",
+            inputs = tokenizer(premise, hypothesis, return_tensors="pt",
                                truncation=False)
             if not 1 <= inputs["input_ids"].shape[-1] <= 512:
                 raise ValueError("Candidate pair exceeds token bound")
@@ -89,8 +94,14 @@ def score(path, cases, architecture):
                 raise ValueError("Unexpected candidate logit shape")
             results.append(logits[0].float().tolist())
             times.append((perf_counter() - start) * 1000)
-    return {**evaluate(cases, results), "init_seconds": init,
-            "latency_p95_ms": sorted(times)[(95 * len(times) + 99) // 100 - 1]}
+    return results, {"init_seconds": init,
+                     "latency_p95_ms": sorted(times)[(95 * len(times) + 99) // 100 - 1]}
+
+
+def score(path, cases, architecture):
+    pairs = tuple((case["premise"], case["hypothesis"]) for case in cases)
+    results, timing = score_pairs(path, pairs, architecture)
+    return {**evaluate(cases, results), **timing}
 
 
 def run(report):
