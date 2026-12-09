@@ -1,5 +1,14 @@
 # Master Plan — 2026-12-09
 
+## M05a post-merge verified; M05b reconciliation candidate — 2026-12-09
+
+- PR #10 merged M05a infrastructure only into master 9680e76. Post-merge CI 48342526873 and Security 48342527387 both completed successfully. Full original module count remains 4/10, plus independently accepted M05a.
+- Original M05 PR #8 at 035e13d remains draft and is not directly mergeable after the master change. All 14 workflows at its old head passed (Security retry included); 848 tests passed, one skipped. Issue #9 still lacks independent human evidence; experimental compression failed known RRF against lexical (8/12 versus 9/12). Neither gate is waived.
+- Reconcile remaining M05b using a new candidate with the accepted master as ancestor through e123b74, and preserved original PR head as second parent. Use the exact original M05 candidate non-governance tree; preserve accepted foundation and later shared workflow enhancements. Verify the resulting diff against master has exactly the path set of the original foundation-to-full delta and matching non-governance changes. Preserve current governance documents and original historical checkpoints; no force push or deletion.
+- Fresh exact-head CI/security/semantic and applicable regression required for the reconciled candidate. Keep draft, no merge or promotion without independent human review and resolution of compression quality. No new runtime defaults.
+- M06 planning remains separate: planning/m06-dependency-audit at 88ee1e1 has 23 archived blob identities, fixture isolation design and original graph acceptance commands. No graph runtime integration before dependency gate. M07–M09 quality blockers and M10 deferred unchanged.
+
+
 ## M05a accepted and merged; remaining quality and graph dependency boundary — 2026-12-09
 
 - Independent infrastructure candidate PR #10 at 50dd60c against 20406aa passed all 13 workflows and 28 jobs without skipped workflow steps.

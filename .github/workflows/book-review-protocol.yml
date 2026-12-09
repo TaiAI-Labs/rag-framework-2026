@@ -6,6 +6,8 @@ on:
       - "src/books/**"
       - "src/core/book_intelligence.py"
       - "scripts/book_review.py"
+      - "scripts/book_real_suite.py"
+      - "tests/test_book_review_handoff.py"
       - "tests/test_book_review_protocol.py"
       - ".github/workflows/book-review-protocol.yml"
   workflow_dispatch:
@@ -27,5 +29,6 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -e ".[dev]"
-      - run: python -m pytest -v tests/test_book_review_protocol.py
+      - run: python -m pytest -v tests/test_book_review_protocol.py tests/test_book_real_suite.py tests/test_book_review_handoff.py
       - run: python -m scripts.book_review --help
+      - run: python -m scripts.book_real_suite --help
