@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "src/core/nli_evidence_pilot.py"
+      - "src/core/nli_consensus_diagnostic.py"
       - "src/core/nli_independent_review.py"
       - "scripts/nli_independent_review.py"
       - "tests/test_nli_independent_review.py"
