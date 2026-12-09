@@ -1,0 +1,33 @@
+name: NLI consensus diagnostic targeted tests V1
+
+on:
+  push:
+    branches: [experiments/nli-consensus-diagnostic-v1]
+
+permissions:
+  contents: read
+
+jobs:
+  consensus-protocol:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      RAG_DISABLE_DOTENV: "1"
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev,api,qdrant,monitoring]"
+      - name: Run unchanged evaluator, paired consensus and private review tests
+        run: python -m pytest -v tests/test_nli_evidence_pilot.py tests/test_nli_candidate_v3.py tests/test_nli_candidate_manifest.py tests/test_nli_independent_review.py --junitxml=consensus-tests.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nli-consensus-protocol-tests
+          path: consensus-tests.xml
+          if-no-files-found: warn
