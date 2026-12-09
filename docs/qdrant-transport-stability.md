@@ -14,3 +14,7 @@ NLI pilot 47032629226 completed, 27/36 correct (entailment 9, neutral 11, contra
 
 ## 2026-12-08 — recurrent query failure after integrated Ubuntu change
 30f313a retrieval run 48098076233 job 147589561875: 10k combined_guarded failed at query_level_20, balanced route, ResponseHandlingException caused by ReadError / Bad file descriptor, elapsed 65.82 ms. No completed measurement for this mode. This is not the earlier cleanup timeout; phase attribution distinguishes it. Other 50k/100k jobs, sustained and Qdrant transport A/B pass. No causal inference from concurrent Ubuntu integration: benchmark transport reported default with qdrant-client 1.20.0, httpx 0.29.0, httpcore 1.0.9, langchain-qdrant 1.1.0. P0 investigate with matched repeated workloads and preserve failed attempts; no retry, timeout, threshold, corpus or transport default changes.
+
+
+## 2026-12-09 — repeated 10k acceptance
+Run 48103901577 completed all six full arms; default 3/3 PASS, no_keepalive 3/3 PASS, all reports complete, artifact 16188046016. ec991ab retrieval 48104058112 all three sizes PASS, Qdrant A/B and sustained PASS. Retain prior failure record (30f313a, query_level_20, errno 9), no causal finding, no evidence to switch transport defaults, no retries or changed gates. Continue monitoring existing acceptance; no new routine transport workflow.
