@@ -1,6 +1,79 @@
 # Master Plan — 2026-12-09
 
-**Consolidation checkpoint:** see [Repository Consolidation 1.0](repository-consolidation-v1.md). This file preserves historical integrated-branch results; the M01 candidate contains only the security/transaction/recovery checkpoint and runtime overlay. Other module rows are historical evidence, not merged or independently accepted. No module has yet been merged into master. P0 modular acceptance precedes further feature expansion.
+## Current integration status — 2026-12-09
+
+- M01 merged via PR #4 as ecde6ba on master. Ten PR commits became one.
+- Accepted candidate 79d091c: all four workflows and ten jobs passed.
+- CI run 48225527549: 390 tests passed, one skipped, one warning on Python 3.12.
+- Recovery run 48225527534: 26 tests passed.
+- Quality run 48225527486: both comparisons passed; NDCG 0.973.
+- Retrieval p95: 157 ms without journal, 161 ms with journal; historical baseline 138 ms.
+- Security run 48225527509: history and current scans zero after exact reviewed historical exclusions.
+- Package audit, both Trivy scans and Bandit reported zero findings. Prompt tests: 17 passed.
+- Six new locator regression cases accepted by CI. No new scanner exclusions at this checkpoint.
+- No outstanding GitHub review threads or requested reviewers were returned before merge.
+- Master verified identical to squash commit; old base comparison shows one commit and 71 files.
+- Post-merge push runs 48226542327 (CI) and 48226542265 (security) were in progress at verification.
+- Archive and original draft PR #1 retained. No production approval.
+- Operational check for example credentials and full runtime model compatibility remain before deployment.
+
+### M02 — preparation only
+
+- Base: merged M01 on master, ecde6ba.
+- Historical reference: e0a0bad, seven commits beyond the M01 historical checkpoint 8abd58e.
+- The historical comparison contains 56 changed paths; includes Vietnamese operations fixtures.
+- Review sparse/compact BM25, document embedding cache, adaptive hybrid and lexical guard together.
+- Keep retriever and AdvancedRAG cache reuse interfaces coupled; include their regression tests.
+- Compare newer archived improvements, benchmark diagnostics, model manifests and pinned service versions.
+- Preserve M01 security, recovery pins, exact historical exclusions and CI behavior.
+- Do not overwrite shared files blindly from the archive or revert the M01 security fixes.
+- Require standard CI, security, recovery where applicable, real retrieval quality and 10k/50k/100k load.
+- Require real-model concurrent retrieval and integrated container compatibility if their dependencies are included.
+- Preserve legacy defaults; no promotion of guarded retrieval without independent gates.
+- M03 mixed workload remains separate and blocked by intermittent transport failures.
+- Post-merge master checks completed successfully; proceed with independent M02 acceptance.
+- This planning update is on a separate branch; master remains at the accepted M01 revision.
+
+
+### M02 dependency preflight — verified file-level references
+
+- Historical range: 8abd58e to e0a0bad, 56 paths across seven commits.
+- M01 squash: 71 changed paths, one commit over the old master.
+- File names, change types and change counts match the accepted PR comparison.
+- Preserve the pinned recovery workflow and existing scanner configuration.
+- Embeddings implementation matches the archived historical M02 checkpoint.
+- Retriever and AdvancedRAG differ from both the checkpoint and merged M01.
+- Review those two files together with cache reuse and lock semantics.
+- Retriever imports compact_bm25, sparse_bm25, adaptive_hybrid and lexical_coverage.
+- These four modules and their tests are the first dependency closure set.
+- Include Vietnamese operations fixtures, parity and quality comparisons.
+- Later load runner imports qdrant_transport_diagnostics and HashEmbeddings.
+- Real concurrency runner imports require_ci, operations evaluation and source_key.
+- Review these dependencies before choosing archived benchmark revisions.
+- Do not transplant M03 mixed-write code into M02.
+- No assumption of complete dynamic or transitive dependency closure.
+- Post-squash master CI and security completed successfully.
+- Source staging authorized by passing master checks.
+- Require independent load tests at 10k, 50k and 100k before M02 merge.
+- Use only GitHub-hosted compute, with no weakened acceptance threshold.
+
+| Group | Current integration state |
+|---|---|
+| M01 Security / transaction / recovery | Merged; post-merge CI and security PASS |
+| M02 Retrieval performance | Independent acceptance candidate |
+| M03 Transaction optimization / mixed workload | Blocked by transport instability |
+| M04 Knowledge Library | Waiting on prerequisites |
+| M05 Book semantics / summary / deep reading | Waiting on prerequisites |
+| M06 Knowledge graph | Waiting on M05 |
+| M07 NLI | Blocked by quality and independent labels |
+| M08 Router | Blocked by reasoning quality |
+| M09 Local generation | Blocked by generation quality |
+| M10 Cross-book reasoning | Planned |
+
+
+Historical entries below describe their original checkpoints; the current integration status above supersedes earlier statements that no module has merged.
+
+**Consolidation checkpoint:** see [Repository Consolidation 1.0](repository-consolidation-v1.md). This file preserves historical integrated-branch results; the M01 candidate contains only the security/transaction/recovery checkpoint and runtime overlay. Other module rows are historical evidence, not merged or independently accepted. M01 is merged; subsequent modules are not merged. P0 modular acceptance precedes further feature expansion.
 
 Goal: source-grounded Vietnamese/multilingual retrieval, deep reading, book review and cross-book synthesis, with durable data, bounded execution and explicit acceptance.
 
@@ -201,3 +274,22 @@ Initial M01 at be927d8: two of four workflows passed.
 - Secrets job 148026739624: two historical and two current detections, both from identical acceptance prose in the two plan documents. Reviewed exact historical lines and current lines; they contain test metrics, workflow identifiers and plain status prose, not credentials. Reflow current prose; add only two exact historical locator exclusions. Seven prior owner-reviewed exclusions unchanged. No current-tree exclusion, rule change, path waiver or history rewrite.
 - Locator inventory failed on the fixed container mount prefix. Normalize current-tree paths under /repo only; reject other absolute paths, traversal and empty locations. Historical paths must remain relative. Six regression cases added; CI pending.
 - M01 remains draft until fresh exact-head CI, recovery, quality and security pass. No merge. M02 remains queued. Retain operational placeholder check before deployment.
+
+## M02 independent acceptance candidate
+
+- M01 master post-merge CI 48226542327 and Security 48226542265 passed.
+- All eight post-merge jobs passed. Master remains ecde6ba.
+- M01 is merged and its post-merge regression is accepted.
+- M02 uses archived source blobs for the coupled retrieval modules.
+- Include prefix compact BM25, cache, adaptive and lexical guard tests.
+- Include the full Vietnamese operations fixtures.
+- Include real BGE-M3 concurrency and the full Ubuntu compatibility gate.
+- Pin the CI Qdrant service to the existing recovery service digest.
+- Preserve M01 security workflow, fingerprint file and recovery workflow.
+- Preserve legacy runtime defaults and original retrieval quality thresholds.
+- Quality workflow excludes only the later cross-book matching step.
+- Transport A/B covers retrieval only; sustained mixed workload belongs to M03.
+- Three transport tests retained; four mixed cycle tests deferred to M03.
+- Advisory benchmark evidence cache recording is deferred to its own module.
+- M02 has no fresh acceptance results yet. Do not merge before all checks pass.
+- No production approval. Archive and original draft PR remain intact.
