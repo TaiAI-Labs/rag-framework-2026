@@ -37,3 +37,7 @@ python -m scripts.nli_independent_review score --input input.json --review-a a.j
 ```
 
 The command checks reviewer readiness before model loading, role-specific snapshot names and full locked inventories before either scorer runs, then uses the same unlabeled pair scorer as authored CI. Offline flags and local-only loading prevent normal model downloads; use a network-disabled trusted environment for stronger isolation. No remote code, pickle weights or truncation. Output is private/exclusive, may contain case identifiers and labels; do not commit or upload. Exit 1 on failed candidate screen; no production approval even on pass. Model identity means matching the pinned local assets, not proof of independent provenance. No genuine independent labels have yet been supplied. Synthetic tests do not certify semantic quality.
+
+
+## Matched agreement diagnostic
+The same locked comparison now reports strict intersection of both models' entailment acceptance and classification agreement. Disagreement is an abstention, never relabeled neutral. Exact case IDs, labels, fixed margin, acceptance and aggregate consistency are checked before reporting. No extra inference, no change to individual-model acceptance or private candidate screen. On exposed authored V3 run 48206350650, matched reconstruction gave 9 true and 2 false dual accepts, 26/36 correct agreed, 7 disagreements; this fails the existing floors and is not a promoted ensemble. The private report remains private; genuine independent review is outstanding.
