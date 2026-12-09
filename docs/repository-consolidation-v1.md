@@ -1,5 +1,16 @@
 # Repository Consolidation & Modular Integration 1.0 — 2026-12-09
 
+## M05 automated acceptance verified; independent review handoff (2026-12-09)
+
+- Exact candidate 27567ee (PR #8) completed all fourteen workflows and 29 jobs successfully. Standard CI run 48275308868: 839 passed, one skipped, three warnings on Python 3.12. Foundation run 48275308949: 71 + 159 + 65 tests passed; all four archived extractive, window, checkpoint and abstractive protocol benchmark commands passed. Identity/citation: 20 tests and both benchmarks; independent review protocol: 11 tests.
+- Real semantic run 48275309004: 42 tests, authored fixture of three books and twelve chapters. Lexical and semantic both 24/24 section hits, overview 12/12. All three original hierarchy checks passed. No claim of real-book human acceptance or superiority to lexical.
+- Compression diagnostic remains FAILED: known global 10/12 vs lexical 9/12, known hybrid RRF 8/12; fresh authored global/RRF 12/12 each. Keep experimental and do not promote. Do not change thresholds or tune and re-certify on the same disclosed labels.
+- Selection/compression dependency closure from 27567ee is preserved. No M06/M07/M08/M09/M10 transitive behavior promoted.
+- Add offline blank reviewer template and strict two-file assembly to existing private real-book suite CLI; no automatic labels, predictions, private text upload or production change. Add synthetic validation tests and dedicated protocol workflow coverage. Owner handoff guide records unchanged rubric and commands.
+- Independent human review remains BLOCKED until owner provides rights-cleared sources and two actual independent readers' labels. No real source or reviews were supplied; no invented human acceptance. Current new head requires fresh checks.
+- PR #8 remains draft; master 20406aa unchanged, M01–M04 verified (4/10); M05 not merged. M06 waits; M07–M09 quality blockers retained; M10 pending; no production approval.
+
+
 ## M05 selection and compression closure — 2026-12-09
 
 - Foundation 87f817c: all 13 workflows passed. M04 master remains accepted at 20406aa.
