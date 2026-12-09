@@ -34,6 +34,29 @@
 - Do not stage M02 code or open its acceptance PR until post-merge master checks complete successfully.
 - This planning update is on a separate branch; master remains at the accepted M01 revision.
 
+
+### M02 dependency preflight — verified file-level references
+
+- Historical range: 8abd58e to e0a0bad, 56 paths across seven commits.
+- M01 squash: 71 changed paths, one commit over the old master.
+- File names, change types and change counts match the accepted PR comparison.
+- Preserve the pinned recovery workflow and existing scanner configuration.
+- Embeddings implementation matches the archived historical M02 checkpoint.
+- Retriever and AdvancedRAG differ from both the checkpoint and merged M01.
+- Review those two files together with cache reuse and lock semantics.
+- Retriever imports compact_bm25, sparse_bm25, adaptive_hybrid and lexical_coverage.
+- These four modules and their tests are the first dependency closure set.
+- Include Vietnamese operations fixtures, parity and quality comparisons.
+- Later load runner imports qdrant_transport_diagnostics and HashEmbeddings.
+- Real concurrency runner imports require_ci, operations evaluation and source_key.
+- Review these dependencies before choosing archived benchmark revisions.
+- Do not transplant M03 mixed-write code into M02.
+- No assumption of complete dynamic or transitive dependency closure.
+- Post-squash master CI and security still require confirmed completion.
+- Start source staging only after master passes those checks.
+- Require independent load tests at 10k, 50k and 100k before M02 merge.
+- Use only GitHub-hosted compute, with no weakened acceptance threshold.
+
 | Group | Current integration state |
 |---|---|
 | M01 Security / transaction / recovery | Merged; master regression pending |
