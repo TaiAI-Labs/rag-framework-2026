@@ -1,5 +1,33 @@
 # Master Plan — 2026-12-09
 
+## M05a master accepted; M05b reconciliation — 2026-12-09
+
+- Master 9680e76: push CI 48342526873 and Security 48342527387 both passed. M05a post-merge accepted.
+- Original full candidate PR #8 at 035e13d remains draft and unchanged. All 14 workflows passed after rerun; quality blockers unchanged. Issue #9 remains open with zero comments at inspection.
+- Old base 20406aa comparison: M05a 31 paths, full candidate 106 paths. Every M05a path is present in the full candidate; 75 additional paths. No master-only path would be lost by reconstructing the full candidate tree at this exact base.
+- Preserve the full candidate's code, fixtures and workflows exactly, replace only the two governance documents with the updated M05a acceptance and reconciliation record.
+- New reconciliation branch is directly descended from 9680e76. Do not merge the original PR or overwrite its history. New exact-head acceptance required before any future merge; do not create redundant PR-driven CI solely while human evidence is absent.
+- Compression known hybrid RRF remains 8/12 versus lexical 9/12; no promotion or threshold changes. Independent rights-cleared labels remain missing.
+- M06a may isolate structural storage only, not reviewed graph construction. M05b and full M06 still require the original review and semantic gates. Four complete original groups plus M05a accepted; no production approval.
+
+
+## M05a accepted and merged; remaining quality and graph dependency boundary — 2026-12-09
+
+- Independent infrastructure candidate PR #10 at 50dd60c against 20406aa passed all 13 workflows and 28 jobs without skipped workflow steps.
+- CI 48331101413: 604 passed, one skipped, three warnings. Foundation 48331101380: 71 tests, three benchmark commands passed, 192 windows and 384 verified citations; checkpoint reused six chapters and recomputed six. Identity 48331101457: 20 tests and 96 citation resolutions. Review protocol 48331101384: 11 tests.
+- Security 48331101516: zero remaining history/current secret findings, zero reported pip-audit findings with no unaudited packages, zero Trivy image/rootfs findings under configured policy; restart persistence passed. All other triggered regressions passed.
+- Original archive verified unchanged; no review requests or unresolved review threads returned for PR #10.
+- Squash merge created 9680e76; master verified identical. Five integration commits and 193 distinct changed paths versus original baseline.
+- Master push CI 48342526873 and Security 48342527387 were in progress at verification. Require both before staging another integration candidate.
+- Full PR #8 at 035e13d now has all 14 workflows successful after Security 48297996788 rerun; Docker audit and restart persistence passed without changing Dockerfile or weakening policy. This does not supersede the quality gate.
+- Full M05b remains draft, unmerged, and currently not mergeable after M05a integration. Preserve exact head 035e13d and its eight commits. Do not force-push, close, or merge it wholesale. Issue #9 remains open without owner evidence.
+- Compression still fails known RRF against lexical (8/12 versus 9/12); do not promote. Independent real-book labels and source rights remain unverified. M05a is infrastructure acceptance only.
+- M05b reconciliation: after master gates pass, compare source blobs and explicit path sets against the accepted foundation, preserve later enhancements to shared files, carry forward all unaccepted experiments and tests in a separate draft candidate, and reconcile governance docs by content. Do not blindly replace foundation files or lose historical review evidence. No rerun solely to compensate for missing human labels.
+- M06 import audit: DiskGraphSession depends on PersistentGraphStore, GraphStore and build_book_graph; PersistentGraphStore depends on IndexedGraphSession, GraphStore and build_book_graph; GraphStore imports build_book_graph. Book graph construction imports argument_map, claim_review_protocol, critical_review, cross_book_review and synthesis. These are not in accepted M05a. Automatic entity extraction and semantic matching also depend on cross-book review and entity binding/relations.
+- Therefore do not copy graph store modules wholesale into master. Investigate an independently validated pure persistence/schema boundary, with no claim of graph construction acceptance, or wait for reviewed upstream dependency closure. Preserve original graph, disk, scale and crash-recovery tests for their actual scope. No graph code staged in this planning checkpoint.
+- M01–M04 fully accepted; M05a merged with master regression pending; M05b blocked; M06 dependency planning; M07–M09 quality blockers; M10 pending. Four of ten original complete groups merged, plus M05a. No production approval.
+
+
 ## M05 modular subdivision — 2026-12-09
 
 - Full M05 remains draft in PR #8; preserve head 035e13d and all its history.
