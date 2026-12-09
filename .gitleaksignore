@@ -1,0 +1,22 @@
+# Verified historical false positives only. Exact commit:path:rule:line fingerprints.
+
+# Verified model file SHA-256 checksum.
+1377ea27c8210144656c7976cdd44c0a4bd54746:scripts/benchmark_nli_pilot.py:generic-api-key:18
+
+# GitHub Actions cache identifier, not a credential.
+e755f327e0b29de41233d97d26df8009cc5c06b0:.github/workflows/intelligent-router.yml:generic-api-key:276
+
+# GitHub Actions cache identifier, not a credential.
+3587b6d876baaa29f790d022992cc3f4bce85843:.github/workflows/intelligent-router.yml:generic-api-key:264
+
+# GitHub Actions cache identifier, not a credential.
+82c654b730d9ef41a70fde8fc3f1711833b5a092:.github/workflows/intelligent-router.yml:generic-api-key:264
+
+# Smoke test explicitly sets the three provider key variables to empty strings.
+7389057b13e7ae7d53eee999276067adf8dcc5d6:scripts/security_smoke.sh:generic-api-key:12
+
+# Documentation instructs the operator to replace this placeholder; not a credential.
+430e56dbe86591ca43035be134ce9e01c471aba1:docs/deployment.md:curl-auth-header:120
+
+# README example config placeholder (ENABLE_API_AUTH=false); not a provider credential.
+85319533da4165a5cdc98fbf05a0e1f0609cf001:README.md:generic-api-key:102

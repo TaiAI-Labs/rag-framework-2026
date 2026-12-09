@@ -28,3 +28,21 @@ zero current-tree findings. Six generic-api-key and one curl-auth-header.
 Locations include NLI pilot, intelligent-router workflow (three historical
 locations), security smoke script, README and deployment docs. These are
 unclassified detections, not seven confirmed exposed secrets.
+
+## Owner disposition (2026-12-09)
+
+The repository owner reviewed all seven historical locators and classified each
+as a non-credential. They are excluded by exact `commit:path:rule:line`
+fingerprint in `.gitleaksignore`. No rule, path or current-tree scan is waived;
+any new finding still fails the gate.
+
+| Locator | Classification |
+|---|---|
+| `scripts/benchmark_nli_pilot.py:18` | Public SHA-256 checksum of a pinned model file |
+| `.github/workflows/intelligent-router.yml:264/276` (3 commits) | `actions/cache` key names |
+| `scripts/security_smoke.sh:12` | Provider key variables set to empty strings |
+| `docs/deployment.md:120` | curl example placeholder `replace_with_a_long_random_key` |
+| `README.md:102` | Example config placeholder with `ENABLE_API_AUTH=false` |
+
+Operational follow-up (outside CI): confirm no deployment uses either
+documentation placeholder as a real `API_KEYS` value.
