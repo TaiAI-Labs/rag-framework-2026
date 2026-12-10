@@ -1,5 +1,20 @@
 # Repository Consolidation & Modular Integration 1.0 — 2026-12-09
 
+## M05b private compression acceptance path; Qdrant master verified — 2026-12-10
+
+- Master 1544c31 post-merge CI 48471375578 and Security 48471375552 both completed successfully. Diagnostic only; Issue #15 remains open, no change to default transport.
+- PR #17 historical exact head 3d33d25 passed all 14 workflows, CI 901 passed/1 skipped/3 warnings, semantic 45 passed, section 24/24 and overview 12/12. Partition authored known 11/12 vs lexical 9/12; fresh 12/12 vs 12/12. Original hybrid RRF gate and aggregate compression still false; no independent source or human evidence. Issue #9 has no comments.
+- Discovered private compression CLI did not expose include_partition and lacked an explicit GitHub Actions guard. Add opt-in --include-partition, digest-bound blank reviewer template, CI fail-closed guard before file access, synthetic CLI tests and protocol workflow coverage. Keep original methods, model locks, caps, thresholds and default unchanged. No real labels or sources generated. Independent two-reader evidence, rights and original compression gate remain mandatory. 
+- Reconcile PR #17 with accepted master preserving prior head as parent and the new master as additional parent; preserve all three diagnostic-only master blobs and audit history. Fresh exact-head workflows required for actual code changes. Keep draft, no merge on historical results. No reviewed graph integration or production approval; M07–M09 blockers and M10 deferred.
+
+## Qdrant diagnostic merged; partition compression quality checkpoint — 2026-12-10
+
+- PR #16 exact head 0f95e9c on d80fea5: 4/4 workflows, 11/11 jobs, no skipped steps. Diagnostic 48467968387: both default job 148884724168 and no_keepalive job 148884724456 passed original 100k optimization gates. Each mode 400 reads/15 upserts/5 deletes, failures empty. Default vs no_keepalive optimized read p95 2073.160 vs 2184.815 ms, write-and-verify p95 2085.840 vs 2635.628 ms, wall 56.945 vs 61.127 s, refresh ratio 0.394203 vs 0.404387. Both pass, no reproduced timeout, no evidence of root cause. Independent runners and sampler overhead limit comparison. Artifacts 16364517742 and 16364882108 present; resource TSV contents not independently inspected. Retain default transport; Issue #15 remains open.
+- Squash merged diagnostic-only PR #16 as 1544c31, master verified, all five changed blobs identical to accepted candidate. Post-merge CI 48471375578 and Security 48471375552 in progress at inspection. No runtime or default changes. Require both to pass before further integration.
+- Parallel PR #17 head 3d33d25 against former master d80fea5: 14/14 workflows successful; CI 48468073943: 901 passed, one skipped, three warnings. Semantic 48468074024: 45 tests; lexical/semantic 24/24, overview 12/12. Opt-in partition variant known 11/12 vs lexical 9/12, fresh authored 12/12 vs 12/12. Original known hybrid RRF gate remains false, overall compression report false. Results on disclosed authored fixtures are not independent holdout approval. No default promotion, no threshold changes, no claim of real-book quality. Issue #9 still has no comments. PR #17 is now nonmergeable after #16, preserve its history; reconcile on accepted master when necessary without losing diagnostic files. Original #8/#11 remain unmerged.
+- Next priority is genuine independent book review and compression acceptance, not additional unrelated structural layers. M06b source-bound graph depends on accepted M05b; M07–M09 quality blockers, M10 deferred. Four full groups plus M05a/M06a/M06a+ verified. Production release blocked. This documentation-only checkpoint on planning/qdrant-diagnostic-postmerge preserves exact master CI head.
+
+
 ## M06a+ post-merge accepted; M05b partition-aware candidate — 2026-12-10
 
 - Master d80fea5da574b5807495d8c6dab954eb38c38a18 verified identical to merge commit; post-merge CI 48464191783 and Security 48464191742 both completed successfully. PR #13 accepted structural-only. Track intermittent 100k timeout in Issue #15; no root-cause or production stability claim.

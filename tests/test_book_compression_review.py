@@ -82,7 +82,8 @@ def test_multiwindow_full_source_accounting():
     assert all(r["selected"] == 6 for r in result["methods"].values())
 
 
-def test_prepare_cli_no_plaintext_stdout_and_no_overwrite(tmp_path, capsys):
+def test_prepare_cli_no_plaintext_stdout_and_no_overwrite(tmp_path, capsys, monkeypatch):
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
     path = tmp_path / "source.json"
     path.write_text(json.dumps({"work": WORK, "chapters": [asdict(c) for c in source()]}), encoding="utf-8")
     out = tmp_path / "review.json"
@@ -104,4 +105,62 @@ def test_private_partition_candidate_preserves_review_and_budget():
     assert {k: result["methods"][k] for k in baseline["methods"]} == baseline["methods"]
     assert result["methods"]["semantic_partition"]["selected"] == 3
     assert "C1.S3" in result["methods"]["semantic_partition"]["missed_important_ids"]
+    assert not result["semantic_verified"] and not result["production_approved"]
+
+def test_compression_cli_blank_template_and_ci_guard(tmp_path, monkeypatch):
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    path = tmp_path / "source.json"
+    path.write_text(json.dumps({"work": WORK, "chapters": [asdict(c) for c in source()]}),
+                    encoding="utf-8")
+    out = tmp_path / "blank.json"
+    args = ["template", "--input", str(path), "--out", str(out), "--reviewer-id", "reader-a"]
+    main(args)
+    record = json.loads(out.read_text(encoding="utf-8"))
+    bundle = prepare_compression_review(source(), WORK)
+    assert record == {"reviewer_id": "reader-a", "bundle_digest": bundle["digest"],
+                      "labels": {s["id"]: "" for c in bundle["source"]["chapters"]
+                                 for s in c["sentences"]}}
+    with pytest.raises(FileExistsError):
+        main(args)
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    for command, extra in (("prepare", []), ("template", ["--reviewer-id", "a"]),
+                           ("compare", ["--review-a", "a.json", "--review-b", "b.json",
+                                        "--model-dir", "missing", "--include-partition"])):
+        dest = tmp_path / (command + "-ci.json")
+        with pytest.raises(RuntimeError, match="disabled"):
+            main([command, "--input", "nonexistent.json", "--out", str(dest), *extra])
+        assert not dest.exists()
+
+
+@pytest.mark.parametrize("include_partition", [False, True])
+def test_compression_cli_opt_in_partition(tmp_path, monkeypatch, include_partition):
+    from types import SimpleNamespace
+    from src.core import book_semantic_scorer
+
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    chapters = source()
+    path = tmp_path / "source.json"
+    path.write_text(json.dumps({"work": WORK, "chapters": [asdict(c) for c in chapters]}),
+                    encoding="utf-8")
+    a, b = tmp_path / "a.json", tmp_path / "b.json"
+    for file, review in zip((a, b), reviews(chapters)):
+        file.write_text(json.dumps(review), encoding="utf-8")
+
+    def fake_model(*args):
+        def model(pairs, remaining, deadline):
+            return scorer(pairs, remaining, deadline)
+        model.adapter = SimpleNamespace(tokenizer=SimpleNamespace(
+            encode=lambda text, **kwargs: list(range(counter(text)))))
+        return model
+
+    monkeypatch.setattr(book_semantic_scorer, "BookSemanticScorer", fake_model)
+    out = tmp_path / "metrics.json"
+    args = ["compare", "--input", str(path), "--review-a", str(a), "--review-b", str(b),
+            "--model-dir", "synthetic-test-only", "--out", str(out)]
+    if include_partition:
+        args.append("--include-partition")
+    main(args)
+    result = json.loads(out.read_text(encoding="utf-8"))
+    assert ("semantic_partition" in result["methods"]) is include_partition
+    assert result["scored_pairs"] == 4
     assert not result["semantic_verified"] and not result["production_approved"]

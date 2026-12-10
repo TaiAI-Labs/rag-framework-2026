@@ -1,6 +1,7 @@
 """Private local review CLI: keep source, labels and reports out of CI."""
 import argparse
 import json
+import os
 from pathlib import Path
 
 from scripts.book_claim_review import _list, _record, read_json, write_private
@@ -15,13 +16,19 @@ def main(argv=None):
     sub = parser.add_subparsers(dest="command", required=True)
     prepare = sub.add_parser("prepare")
     compare = sub.add_parser("compare")
-    for command in (prepare, compare):
+    template = sub.add_parser("template")
+    for command in (prepare, compare, template):
         command.add_argument("--input", type=Path, required=True)
         command.add_argument("--out", type=Path, required=True)
     compare.add_argument("--review-a", type=Path, required=True)
     compare.add_argument("--review-b", type=Path, required=True)
     compare.add_argument("--model-dir", type=Path, required=True)
+    compare.add_argument("--include-partition", action="store_true",
+                         help="Include the experimental fourth method at the same selection cap")
+    template.add_argument("--reviewer-id", required=True)
     args = parser.parse_args(argv)
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        raise RuntimeError("Private compression review CLI is disabled in GitHub Actions")
     source = _record(read_json(args.input), ("work", "chapters"))
     chapters = [BookChapter(**_record(c, ("key", "title", "text")))
                 for c in _list(source["chapters"], 16)]
@@ -29,6 +36,14 @@ def main(argv=None):
     bundle = prepare_compression_review(chapters, work)
     if args.command == "prepare":
         result = bundle
+    elif args.command == "template":
+        reviewer = args.reviewer_id
+        if (not reviewer.strip() or reviewer != reviewer.strip()
+                or len(reviewer) > 128 or "\x00" in reviewer):
+            raise ValueError("Invalid reviewer declaration")
+        result = {"reviewer_id": reviewer, "bundle_digest": bundle["digest"],
+                  "labels": {s["id"]: "" for c in bundle["source"]["chapters"]
+                             for s in c["sentences"]}}
     else:
         reviews = [read_json(args.review_a), read_json(args.review_b)]
         validate_reviews(bundle, reviews)
@@ -41,7 +56,8 @@ def main(argv=None):
         def count(text):
             return len(scorer.adapter.tokenizer.encode(text, add_special_tokens=False, truncation=False))
 
-        result = compare_reviewed_compression(chapters, work, reviews, scorer, count)
+        result = compare_reviewed_compression(chapters, work, reviews, scorer, count,
+                                              include_partition=args.include_partition)
     write_private(args.out, result)
     print("Private compression review output written locally.")
 

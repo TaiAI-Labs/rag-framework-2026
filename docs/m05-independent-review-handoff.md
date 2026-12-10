@@ -26,3 +26,16 @@ Unchanged rubric: >=80% resolved fraction, conservative precision and recall per
 
 ## Compression diagnostic
 Accepted hierarchy on 27567ee: lexical 24/24, semantic 24/24, overview 12/12. Known compression: global semantic 10/12, lexical 9/12, hybrid RRF 8/12. Fresh authored fixture: global and RRF each 12/12. Aggregate comparison failed due to known RRF regression. Retain the diagnostic and thresholds, no promotion. Do not tune against these disclosed labels and present the same data as independent holdout. Future compression changes require a new independently selected evaluation before any promotion.
+
+## Private compression review — partition candidate
+
+Freeze each independently selected authorized work using the same source and chapter metadata as the suite. For compression CLI, save one work as a local JSON object with keys work and chapters (not the multi-work suite envelope). Do not show predictions or known diagnostic labels before freezing. The compression bundle has its own digest; the suite's review records cannot be silently reused with a different digest. Have the two independent readers fill the corresponding blank compression templates.
+
+```sh
+python -m scripts.book_compression_review prepare --input work.json --out compression-bundle.json
+python -m scripts.book_compression_review template --input work.json --reviewer-id reader-a --out compression-a.json
+python -m scripts.book_compression_review template --input work.json --reviewer-id reader-b --out compression-b.json
+python -m scripts.book_compression_review compare --input work.json --review-a compression-a.json --review-b compression-b.json --model-dir /private/pinned-snapshot --include-partition --out compression-metrics.json
+```
+
+The pinned local reranker snapshot must pass existing manifest and revision checks; do not download or infer in CI using private text. Templates contain blank labels only. Compare keeps global, RRF and lexical methods, adds partition only when explicitly requested, and uses the original safe-source selection cap and pair/token/deadline budgets. Review records and metrics remain private. Both CLI preparation and comparison are disabled in GitHub Actions; CI tests explicitly isolate synthetic fixtures. No automatic source or independence certification, no release approval. Existing original compression failure remains a blocker. Do not use this comparator alone to certify the multi-work gate.
