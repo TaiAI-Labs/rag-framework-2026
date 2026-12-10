@@ -1,5 +1,13 @@
 # Repository Consolidation & Modular Integration 1.0 — 2026-12-09
 
+## Qdrant diagnostic merged; partition compression quality checkpoint — 2026-12-10
+
+- PR #16 exact head 0f95e9c on d80fea5: 4/4 workflows, 11/11 jobs, no skipped steps. Diagnostic 48467968387: both default job 148884724168 and no_keepalive job 148884724456 passed original 100k optimization gates. Each mode 400 reads/15 upserts/5 deletes, failures empty. Default vs no_keepalive optimized read p95 2073.160 vs 2184.815 ms, write-and-verify p95 2085.840 vs 2635.628 ms, wall 56.945 vs 61.127 s, refresh ratio 0.394203 vs 0.404387. Both pass, no reproduced timeout, no evidence of root cause. Independent runners and sampler overhead limit comparison. Artifacts 16364517742 and 16364882108 present; resource TSV contents not independently inspected. Retain default transport; Issue #15 remains open.
+- Squash merged diagnostic-only PR #16 as 1544c31, master verified, all five changed blobs identical to accepted candidate. Post-merge CI 48471375578 and Security 48471375552 in progress at inspection. No runtime or default changes. Require both to pass before further integration.
+- Parallel PR #17 head 3d33d25 against former master d80fea5: 14/14 workflows successful; CI 48468073943: 901 passed, one skipped, three warnings. Semantic 48468074024: 45 tests; lexical/semantic 24/24, overview 12/12. Opt-in partition variant known 11/12 vs lexical 9/12, fresh authored 12/12 vs 12/12. Original known hybrid RRF gate remains false, overall compression report false. Results on disclosed authored fixtures are not independent holdout approval. No default promotion, no threshold changes, no claim of real-book quality. Issue #9 still has no comments. PR #17 is now nonmergeable after #16, preserve its history; reconcile on accepted master when necessary without losing diagnostic files. Original #8/#11 remain unmerged.
+- Next priority is genuine independent book review and compression acceptance, not additional unrelated structural layers. M06b source-bound graph depends on accepted M05b; M07–M09 quality blockers, M10 deferred. Four full groups plus M05a/M06a/M06a+ verified. Production release blocked. This documentation-only checkpoint on planning/qdrant-diagnostic-postmerge preserves exact master CI head.
+
+
 ## M06a+ post-merge verified; Issue #15 targeted transport investigation — 2026-12-10
 
 - Master d80fea5 post-merge CI 48464191783 and Security 48464191742 both completed successfully. PR #13 structural query fully accepted; 653 tests before merge, 49 graph tests, 54/54 synthetic parity. Four full original groups plus M05a, M06a and M06a+ verified.
