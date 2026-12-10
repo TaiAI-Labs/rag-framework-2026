@@ -6,7 +6,8 @@ from pathlib import Path
 from scripts.book_claim_review import _list, _record, read_json, write_private
 from src.books.real_book_suite import evaluate_real_book_suite, prepare_real_book_suite
 from src.core.book_intelligence import BookChapter
-from src.books.review_handoff import reviewer_template, assemble_reviewer_files
+from src.books.review_handoff import (reviewer_template, assemble_reviewer_files,
+                                      export_compression_review)
 
 
 def main(argv=None):
@@ -16,13 +17,18 @@ def main(argv=None):
     score = commands.add_parser("score")
     template = commands.add_parser("template")
     assemble = commands.add_parser("assemble")
-    for command in (prepare, score, template, assemble):
+    export = commands.add_parser("export-compression-review")
+    for command in (prepare, score, template, assemble, export):
         command.add_argument("--input", type=Path, required=True)
         command.add_argument("--out", type=Path, required=True)
     score.add_argument("--reviews", type=Path, required=True)
     template.add_argument("--reviewer-id", required=True)
-    assemble.add_argument("--review-a", type=Path, required=True)
-    assemble.add_argument("--review-b", type=Path, required=True)
+    for command in (assemble, export):
+        command.add_argument("--review-a", type=Path, required=True)
+        command.add_argument("--review-b", type=Path, required=True)
+    export.add_argument("--work-id", required=True)
+    export.add_argument("--reader", choices=("a", "b"), required=True)
+    export.add_argument("--predeclared-common-rubric", action="store_true", required=True)
     args = parser.parse_args(argv)
     if os.environ.get("GITHUB_ACTIONS") == "true":
         raise RuntimeError("Private real-book suite CLI is disabled in GitHub Actions")
@@ -39,6 +45,9 @@ def main(argv=None):
         result = reviewer_template(entries, args.reviewer_id)
     elif args.command == "assemble":
         result = assemble_reviewer_files(entries, read_json(args.review_a), read_json(args.review_b))
+    elif args.command == "export-compression-review":
+        result = export_compression_review(entries, read_json(args.review_a), read_json(args.review_b),
+                                           args.work_id, args.reader)
     else:
         result = evaluate_real_book_suite(entries, read_json(args.reviews))
     write_private(args.out, result)

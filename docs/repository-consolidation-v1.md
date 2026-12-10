@@ -1,5 +1,13 @@
 # Repository Consolidation & Modular Integration 1.0 — 2026-12-09
 
+## M05b canonical private review handoff — 2026-12-10
+
+- PR #17 exact head 76f60e2 against 1544c31: all 14 workflows passed, CI 904 passed/1 skipped/3 warnings; review protocol 44 passed, including CI isolation and optional partition CLI. Semantic hierarchy 24/24 sections and 12/12 overview; original RRF and aggregate compression false. Issue #9 has no comments and no independent human evidence. No merge.
+- Parallel PR #18 81fc2ca: 11/14 workflows passed; foundation, review protocol and CI failed. Protocol job 148916886393 shows test_template_rejects_invalid_reviewer with literal escaped NUL fixture did not raise; this is not evidence of real NUL acceptance. Canonical #17 retained, #18 not to be merged. Preserve alternative history and reuse only its useful model-free preflight implementation, not failed fixture.
+- Add validate CLI and preflight before model loading, plus explicit export-compression-review from complete frozen suite submissions for a predeclared common salience rubric. Both complete review files validated; source bundle must be identical; original labels copied unchanged and compression digest bound, no generated labels or source text export. Operator verifies prior declaration, consent, rights and reviewer independence; no claim of independent additional holdout. Private CLI remains CI-blocked. Tests synthetic only, fresh exact-head gate required.
+- Original compression gate and thresholds unchanged. No semantic promotion, no M06b reviewed graph integration, no production approval. Master 1544c31 unchanged. Issue #15 open. Next concrete owner dependency: approved source and two independent blind readers; do not continue creating duplicate review tooling after this acceptance path is verified.
+
+
 ## M05b private compression acceptance path; Qdrant master verified — 2026-12-10
 
 - Master 1544c31 post-merge CI 48471375578 and Security 48471375552 both completed successfully. Diagnostic only; Issue #15 remains open, no change to default transport.

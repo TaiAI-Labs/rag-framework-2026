@@ -78,3 +78,42 @@ def test_cli_private_templates_and_assembly(tmp_path, monkeypatch):
     monkeypatch.setenv("GITHUB_ACTIONS", "true")
     with pytest.raises(RuntimeError, match="disabled"):
         main(args)
+
+
+def test_export_compression_review_preserves_exact_labels_and_binding():
+    from src.books.review_handoff import export_compression_review
+    from src.books.compression_review import prepare_compression_review, preflight_compression_reviews
+
+    entries, _, envelope = fixture()
+    a, b = completed(entries, envelope)
+    entry = entries[0]
+    work_id = entry["work"]["work_id"]
+    bundle = prepare_compression_review(entry["chapters"], entry["work"])
+    original = json.dumps([a, b], sort_keys=True)
+    exported = [export_compression_review(entries, a, b, work_id, reader) for reader in ("a", "b")]
+    for review, expected in zip(exported, envelope["reviews"][0]["reviews"], strict=True):
+        assert review["labels"] == expected["labels"]
+        assert review["reviewer_id"] == expected["reviewer_id"]
+        assert review["bundle_digest"] == bundle["digest"]
+    assert json.dumps([a, b], sort_keys=True) == original
+    assert preflight_compression_reviews(entry["chapters"], entry["work"], exported)["planned_pairs"] == 12
+
+
+@pytest.mark.parametrize("damage", ["edition", "missing_other_work", "unknown_work", "same_reader"])
+def test_export_compression_rejects_invalid_suite(damage):
+    from src.books.review_handoff import export_compression_review
+
+    entries, _, envelope = fixture()
+    a, b = completed(entries, envelope)
+    work_id = entries[0]["work"]["work_id"]
+    if damage == "edition":
+        entries[0]["work"]["edition"] = "changed"
+    elif damage == "missing_other_work":
+        b["reviews"][-1]["review"]["labels"].pop("C2.S6")
+    elif damage == "unknown_work":
+        work_id = "missing"
+    else:
+        for row in b["reviews"]:
+            row["review"]["reviewer_id"] = "Ａ"
+    with pytest.raises(ValueError):
+        export_compression_review(entries, a, b, work_id, "a")

@@ -74,6 +74,25 @@ def _plan(bundle, pair_budget):
     return windows, blocked, total
 
 
+def preflight_compression_reviews(chapters, work, reviews):
+    """Verify completed labels and bounded source plan before model loading."""
+    bundle = prepare_compression_review(chapters, work)
+    important, other, unresolved = validate_reviews(bundle, reviews)
+    windows, blocked, pairs = _plan(bundle, 512)
+    return {"schema": "book-compression-preflight-v1",
+            "bundle_digest": bundle["digest"],
+            "review_digest": _digest({"bundle_digest": bundle["digest"], "reviews": reviews}),
+            "window_count": len(windows), "planned_pairs": pairs,
+            "agreed_important": len(important), "agreed_other": len(other),
+            "unresolved": len(unresolved),
+            "resolved_fraction": (len(important) + len(other)) /
+                                 (len(important) + len(other) + len(unresolved)),
+            "quarantined_count": len(blocked),
+            "quarantined_important_count": len(blocked & important),
+            "reviewer_independence_verified": False, "semantic_verified": False,
+            "production_approved": False}
+
+
 def compare_reviewed_compression(chapters, work, reviews, scorer, count_units,
                                  *, pair_budget=512, token_budget=65536, timeout_ms=120000,
                                  include_partition=False):

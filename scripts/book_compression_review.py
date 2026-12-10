@@ -6,7 +6,7 @@ from pathlib import Path
 
 from scripts.book_claim_review import _list, _record, read_json, write_private
 from src.books.compression_review import (
-    prepare_compression_review, validate_reviews, compare_reviewed_compression,
+    prepare_compression_review, preflight_compression_reviews, compare_reviewed_compression,
 )
 from src.core.book_intelligence import BookChapter
 
@@ -17,11 +17,13 @@ def main(argv=None):
     prepare = sub.add_parser("prepare")
     compare = sub.add_parser("compare")
     template = sub.add_parser("template")
-    for command in (prepare, compare, template):
+    validate = sub.add_parser("validate")
+    for command in (prepare, compare, template, validate):
         command.add_argument("--input", type=Path, required=True)
         command.add_argument("--out", type=Path, required=True)
-    compare.add_argument("--review-a", type=Path, required=True)
-    compare.add_argument("--review-b", type=Path, required=True)
+    for command in (compare, validate):
+        command.add_argument("--review-a", type=Path, required=True)
+        command.add_argument("--review-b", type=Path, required=True)
     compare.add_argument("--model-dir", type=Path, required=True)
     compare.add_argument("--include-partition", action="store_true",
                          help="Include the experimental fourth method at the same selection cap")
@@ -44,9 +46,12 @@ def main(argv=None):
         result = {"reviewer_id": reviewer, "bundle_digest": bundle["digest"],
                   "labels": {s["id"]: "" for c in bundle["source"]["chapters"]
                              for s in c["sentences"]}}
+    elif args.command == "validate":
+        result = preflight_compression_reviews(chapters, work,
+                                               [read_json(args.review_a), read_json(args.review_b)])
     else:
         reviews = [read_json(args.review_a), read_json(args.review_b)]
-        validate_reviews(bundle, reviews)
+        preflight_compression_reviews(chapters, work, reviews)
         from src.core.book_semantic_scorer import BookSemanticScorer
         dev_path = Path(__file__).resolve().parents[1] / "evals/evidence_calibration/dev.jsonl"
         dev = [json.loads(line) for line in dev_path.read_text(encoding="utf-8").splitlines()

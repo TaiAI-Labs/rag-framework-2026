@@ -164,3 +164,31 @@ def test_compression_cli_opt_in_partition(tmp_path, monkeypatch, include_partiti
     assert ("semantic_partition" in result["methods"]) is include_partition
     assert result["scored_pairs"] == 4
     assert not result["semantic_verified"] and not result["production_approved"]
+
+
+def test_model_free_validate_and_preflight_before_loading(tmp_path, monkeypatch):
+    from src.core import book_semantic_scorer
+
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    chapters = source()
+    path = tmp_path / "source.json"
+    path.write_text(json.dumps({"work": WORK, "chapters": [asdict(c) for c in chapters]}),
+                    encoding="utf-8")
+    a, b = tmp_path / "a.json", tmp_path / "b.json"
+    records = reviews(chapters)
+    for file, record in zip((a, b), records, strict=True):
+        file.write_text(json.dumps(record), encoding="utf-8")
+    monkeypatch.setattr(book_semantic_scorer, "BookSemanticScorer",
+                        lambda *args: pytest.fail("Model loaded before preflight"))
+    out = tmp_path / "preflight.json"
+    args = ["--input", str(path), "--review-a", str(a), "--review-b", str(b)]
+    main(["validate", *args, "--out", str(out)])
+    result = json.loads(out.read_text(encoding="utf-8"))
+    assert result["planned_pairs"] == 4
+    assert result["quarantined_important_count"] == 1
+    assert not result["semantic_verified"]
+    records[1]["labels"].pop("C1.S1")
+    b.write_text(json.dumps(records[1]), encoding="utf-8")
+    with pytest.raises(ValueError):
+        main(["compare", *args, "--model-dir", "missing", "--out", str(tmp_path / "invalid.json")])
+    assert not (tmp_path / "invalid.json").exists()

@@ -39,3 +39,15 @@ python -m scripts.book_compression_review compare --input work.json --review-a c
 ```
 
 The pinned local reranker snapshot must pass existing manifest and revision checks; do not download or infer in CI using private text. Templates contain blank labels only. Compare keeps global, RRF and lexical methods, adds partition only when explicitly requested, and uses the original safe-source selection cap and pair/token/deadline budgets. Review records and metrics remain private. Both CLI preparation and comparison are disabled in GitHub Actions; CI tests explicitly isolate synthetic fixtures. No automatic source or independence certification, no release approval. Existing original compression failure remains a blocker. Do not use this comparator alone to certify the multi-work gate.
+
+### Reuse a predeclared common salience rubric without relabeling
+
+Before collecting either review, declare that the same essential-sentence labels on the frozen suite will be used for both extractive summary and compression comparisons. If that was not declared before review, keep the separate compression templates above. The operator must verify reader consent, rights and chronology independently; a CLI flag is not proof. The export command validates both complete suite submissions, compares the entire source bundle to the compression source, copies labels unchanged, binds the compression digest and preflights safe-source coverage. For a selected work, use the identical work.json (work and chapters from source.json), not edited passages.
+
+```sh
+python -m scripts.book_real_suite export-compression-review --input source.json --review-a a.json --review-b b.json --work-id WORK_ID --reader a --predeclared-common-rubric --out compression-a.json
+python -m scripts.book_real_suite export-compression-review --input source.json --review-a a.json --review-b b.json --work-id WORK_ID --reader b --predeclared-common-rubric --out compression-b.json
+python -m scripts.book_compression_review validate --input work.json --review-a compression-a.json --review-b compression-b.json --out preflight.json
+```
+
+The preflight command is model-free; compare also preflights before model construction. Preserve the original suite, submissions, digest and outputs privately. This is an operational handoff, not an independent additional dataset or a quality gate pass. Do not use generated labels or upload private inputs to CI.

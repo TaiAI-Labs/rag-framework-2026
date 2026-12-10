@@ -66,3 +66,30 @@ def assemble_reviewer_files(entries, first, second):
                             for row in suite["works"]]}
     _review_plan(suite, envelope)
     return envelope
+
+
+def export_compression_review(entries, first, second, work_id, reader):
+    """Reuse only unchanged salience labels for a predeclared common source.
+
+    The operator must have declared both evaluation uses before blind review.
+    This checks source identity, not consent, human independence or chronology.
+    """
+    from src.books.compression_review import (
+        prepare_compression_review, preflight_compression_reviews,
+    )
+
+    if reader not in ("a", "b") or not isinstance(work_id, str):
+        raise ValueError("Invalid work or reader selection")
+    envelope = assemble_reviewer_files(entries, first, second)
+    suite = prepare_real_book_suite(entries)
+    for entry, frozen, row in zip(entries, suite["works"], envelope["reviews"], strict=True):
+        if row["work_id"] != work_id:
+            continue
+        bundle = prepare_compression_review(entry["chapters"], entry["work"])
+        if bundle["source"] != frozen["bundle"]:
+            raise ValueError("Compression source differs from frozen suite")
+        reviews = [{"reviewer_id": r["reviewer_id"], "bundle_digest": bundle["digest"],
+                    "labels": dict(r["labels"])} for r in row["reviews"]]
+        preflight_compression_reviews(entry["chapters"], entry["work"], reviews)
+        return reviews[0 if reader == "a" else 1]
+    raise ValueError("Unknown suite work ID")
