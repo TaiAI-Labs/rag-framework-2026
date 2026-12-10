@@ -1,5 +1,11 @@
 # Master Plan — 2026-12-09
 
+## Qdrant server-query diagnostic follow-up — 2026-12-10
+
+- Master 1544c31 remains accepted; PR #18 c8d87ff 14/14 workflows and 920 CI tests; #9 has no new rights/reader/compute evidence. Keep both book candidates unchanged and draft, no M05b quality waiver or M06b bypass. No duplicate book workflows.
+- Original failure and same-head retry server access logs provide new evidence: optimized failed collection 84 query responses, all HTTP 200, eight >=5 s, max 6.650555 s versus retry 420 responses, all 200, none >=5 s, max 1.523033 s. Failed read hold/write wait p95 5666.60/5022.41 ms versus retry 1556.72/1237.65 ms. Failure snapshot green/100000 points/80000 indexed vectors. No individual request correlation or proven resource/optimizer/transport cause. Preserve both job logs and artifacts.
+- Independent CI-only diagnostic candidate adds bounded synthetic Qdrant server query aggregation and tests, captures it after exact existing workload and preserves benchmark exit code. No runtime/model/default transport, threshold or retry change. Fresh CI and diagnostic checks required; consider merge only after verified exact-head evidence. Issue #15 remains open. M01–M04 complete, M05a/M06a/M06a+ accepted; M05b and reviewed graph remain blocked. No production approval.
+
 ## M06a+ post-merge verified; Issue #15 targeted transport investigation — 2026-12-10
 
 - Master d80fea5 post-merge CI 48464191783 and Security 48464191742 both completed successfully. PR #13 structural query fully accepted; 653 tests before merge, 49 graph tests, 54/54 synthetic parity. Four full original groups plus M05a, M06a and M06a+ verified.
