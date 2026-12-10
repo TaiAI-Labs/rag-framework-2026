@@ -1,5 +1,56 @@
 # Repository Consolidation & Modular Integration 1.0 — 2026-12-09
 
+## M06a+ post-merge verified; Issue #15 targeted transport investigation — 2026-12-10
+
+- Master d80fea5 post-merge CI 48464191783 and Security 48464191742 both completed successfully. PR #13 structural query fully accepted; 653 tests before merge, 49 graph tests, 54/54 synthetic parity. Four full original groups plus M05a, M06a and M06a+ verified.
+- Issue #9 still has no comments or independent human source-review evidence; M05b and reviewed graph quality remain blocked. Keep existing PR #11 and original PR #8 intact. Do not add unrelated structural features or lower quality gates.
+- Issue #15: existing qdrant-transport-ab workflow compares retrieval, ordinary and sustained mixed loads but sustained does not set --optimization-ab. Add targeted two-arm diagnostic for exact original failing 100k optimization workload (5 cycles, 8 workers, 80 readers/cycle), pinned existing Qdrant image and dependency checks, unchanged timeout/defaults/gates. Compare default and existing CI-only no_keepalive experiment; each arm uses separate GitHub-hosted runner/service, no claim of matched host or causal proof. Both run original regression tests and preserve benchmark exit status and error ledger; bounded docker CPU/memory/block I/O/PID samples recorded separately, possible observer overhead disclosed. No automatic retries, no production change or promotion.
+- This diagnostic candidate is not a fix. Require observed results and repeatable evidence before recommending transport changes. Original failure and successful retry retained. If both pass, root cause remains unresolved; if either fails, retain and inspect evidence. No production release or Issue #15 closure based on one pair.
+- Master Plan includes previous acceptance and audit checkpoints; new draft requires fresh relevant checks. Full M06b source-bound graph gates, M07–M09 quality blockers and M10 deferred unchanged.
+
+
+## M06a+ structural query merged — 2026-12-10
+
+- PR #13 candidate a3d689e on 3cda8cc: all 14 workflows and 29 jobs completed successfully, no skipped workflow steps. CI 48358859188: 653 passed, one skipped, three warnings. Graph workflow 48358859205: 49 passed, 54/54 synthetic query comparisons, zero mismatches. Security retry succeeded. PR #14 remains superseded and closed per audit.
+- 100k transaction run 48358859192 retry job 148841371364: both modes passed, 400 reads, 15 upserts and 5 deletes per mode; failures empty. Refresh ratio 0.4529946 (gate <=0.9); read p95 4560.279 to 3149.380 ms (gate candidate <=1.2x baseline); write-and-verify p95 5393.272 to 3646.641 ms; wall 110.236 to 88.199 s. Preserve original failed job 148499516337 and artifact 16311343660 alongside successful artifact 16357664109. No timeout, workload, transport or threshold changes. Root cause remains unresolved; Issue #15 tracks recurrent Qdrant REST ReadTimeout as production reliability blocker, not proven graph-query regression.
+- Squash merged PR #13 as d80fea5. Master verified at exact merge SHA; all seven changed blobs match accepted candidate. Post-merge CI 48464191783 queued and Security 48464191742 in progress at inspection. Require both before further implementation integration. Documentation checkpoint on separate branch planning/m06-query-postmerge; preserves exact tested master.
+- M06a+ is only structural graph navigation, exact phrase and bounded traversal over caller-verified projection. Full snapshot validation retained. No equal-cost speedup, semantic inference, reviewed graph retrieval, runtime wiring or production approval.
+- M05b PR #11 and historical PR #8 remain unmerged; Issue #9 has no review comments at inspection. Independent human quality and compression gates remain mandatory. Source-bound graph construction requires reviewed claim/synthesis/argument-map and cross-book dependencies; resume dependency closure only under existing quality boundary, not another unrelated structural increment. M07–M09 quality blockers and M10 deferred. Four original full modules accepted plus M05a, M06a and M06a+ merged; latter post-merge checks pending.
+
+## M06 query regression evidence and next decision — 2026-12-10
+
+- Independently read original failed 100k job 148499516337: optimized mode, cycle_index 0, mixed_workload phase, eight reader errors (indices 0 through 7), elapsed 5468.81 to 5748.52 ms, Qdrant ResponseHandlingException caused by ReadTimeout. Read lock wait p95 1591.39 ms and hold p95 5666.60 ms; write wait p95 5022.41 ms and hold p95 1453.61 ms. These are observed timings, not proof of root cause.
+- Current retry job 148841371364 was running isolated benchmark at last job inspection. No duplicate rerun. The first failed artifact is retained as transaction-optimization-100000-80, artifact 16311343660. Original failure remains part of acceptance evidence.
+- Exact-head 10k and 50k logs passed: refresh ratios 0.25554 and 0.38900; read p95 in ms 514.69 to 240.25, and 1610.83 to 1011.91 respectively. Do not aggregate with incomplete 100k result.
+- Closed alternative PR #14 completed 14/14 workflows; its 100k job 148500368711 passed, refresh ratio 0.40855, read p95 3525.17 to 2217.97 ms. Different head/runner, not evidence that PR #13 passed or that one query API is superior. Keep #14 closed, no merge or rerun.
+- PR #13 diff has seven paths, none touching retrieval, transaction benchmark, transport, storage schema or runtime configuration. The original timeout resembles historical M03 intermittent failures. No proven causal relationship to new structural query API.
+- Preserve original exact-head gate. If retry succeeds, inspect full original A/B thresholds and rollback/reader evidence and explicitly record intermittent recurrence risk before any merge decision. If retry fails again, stop blind reruns; isolate matched 100k control/candidate jobs with the same pinned service and unchanged workload. Record bounded server/container CPU, memory, optimizer/collection status and transport error phase without source text, keys, new retries or timeout relaxation. Evaluate transport changes separately; no default change.
+- Next functional priority after query acceptance: review the source-bound graph dependency closure and the outstanding M05b quality evidence rather than continually adding unrelated structural layers. Independent review Issue #9 and compression failure remain blockers. No production approval.
+- Documentation-only audit update; keep tested PR #13 commit unchanged. No new CI triggered by opening another candidate PR.
+
+
+## M06 structural graph query accepted in isolation; transaction regression retry — 2026-12-10
+
+- Canonical PR #13 head a3d689e against master 3cda8cc: 14 completed workflows, 13 passed and one failed. CI 48358859188 Python 3.12: 653 passed, one skipped, three warnings. Structural acceptance 48358859205: 49 passed (20 existing storage + 29 new query tests), 54/54 synthetic A/B query results identical (zero mismatches).
+- Structural benchmark per 18 queries: 100 nodes SQLite including validation 0.03771079 s, RAM reference excluding validation 0.00074427 s; 1000 nodes 0.33790678 s vs 0.00543779 s; 4096 nodes 1.29288576 s vs 0.02372332 s. Not an equal-cost speed comparison; full projection validation retained. No semantic approval.
+- Security 48358859194 succeeded after previous Ubuntu mirror failure. All other triggered workflows except transaction optimization succeeded.
+- Transaction A/B 48358859192: 10k/80 and 50k/80 jobs passed; 100k/80 job 148499516337 failed during isolated mixed benchmark (5 cycles, 8 workers, 80 readers/cycle). Guarded mode passed; optimized mode failed with multiple Qdrant REST query_points ResponseHandlingException / httpx ReadTimeout, including settle_cycle reader errors. Guarded read p95 4245.574 ms and write+verify p95 5714.893 ms. No complete optimized comparison; do not infer integrity loss or declare a speed win. Runtime retrieval and benchmark source paths are unchanged by PR #13 (only graph query, tests, graph workflow, benchmark and docs changed). The timeout's underlying cause remains unverified; prior M03 transport incidents remain relevant.
+- Requested one rerun of failed 100k/80 job on unchanged exact head; GitHub accepted. Do not change timeouts, workers, quality thresholds, transport defaults or ignore failed cycles. If repeated timeout, isolate same workload on accepted master and compare with candidate under identical pinned Qdrant/runner settings; inspect server CPU/memory, index/optimizer state, transport timing and cycle error ledger. Record failures, do not cherry-pick retries.
+- No merge until all applicable exact-head regressions complete successfully and repeat-failure investigation is resolved where required. Master 3cda8cc unchanged; M06a verified, structural query remains candidate. PR #14 alternative closed unmerged per prior audit, do not duplicate. M05b Issue #9 still has no comments, compression and source-bound graph gates remain mandatory. Four full original modules accepted plus M05a/M06a.
+- Record this checkpoint on existing integration/m06a-query-audit only, not PR #13; preserve the tested commit and avoid triggering unrelated CI.
+
+
+## M06a+ query candidate reconciliation — 2026-12-09
+
+- M06a master post-merge CI and security passed on 3cda8cc.
+- Canonical query candidate is PR #13 at a3d689e; use its short-lived per-query transaction, full same-transaction snapshot validation, bounded BFS, original edge order and omission accounting. Structural workflow 48358859205 passed; its 54 synthetic benchmark queries are not semantic quality or speed approval.
+- A parallel session-based alternative was staged in PR #14 at d612801, eight paths, 180 planned synthetic comparisons. Closed unmerged as superseded by #13; preserve branch and commit. Do not combine or merge both APIs. Existing #14 runs may still execute; connector has no cancel action.
+- PR #13 security first attempt 48358859194 failed Docker build on Ubuntu mirror index size mismatch; static, prompt and secrets jobs passed. Requested failed-job rerun successfully, without changing Dockerfile or security policy.
+- Require fresh exact-head CI, structural acceptance, security rerun and all applicable regressions before squash. Do not merge on historical checks or while active jobs remain.
+- M05b Issue #9 remains open without owner evidence; compression and reviewed graph gates remain mandatory. No semantic inference or production approval.
+- This audit document checkpoint is on a separate branch to avoid invalidating in-flight PR #13 checks. Incorporate record into next acceptance documentation.
+
+
 ## M06 structural query candidate — post-merge base verified (2026-12-10)
 
 - M06a master 3cda8cc post-merge CI 48353698743 and Security 48353698819 both completed successfully; independently accepted storage only.

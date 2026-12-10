@@ -1,0 +1,7 @@
+# Issue #15 — targeted 100k optimization transport diagnostic
+
+The previous transport workflow covers retrieval, ordinary mixed and sustained legacy/guarded workload, not the failing guarded/optimized A/B. This new workflow runs the same accepted transaction benchmark command for each transport setting: 100000 documents, 5 cycles, 8 workers, 80 readers per cycle, original refresh and latency thresholds, original integrity checks. Both arms use pinned Qdrant service and compatibility checks inherited from transaction acceptance.
+
+The only experimental variable in code is existing CI-only HTTP connection reuse. Independent hosted runners may differ; resource sampling adds overhead. Do not interpret a single successful pair as a root cause, transport superiority, or production reliability. The wrapper preserves exit code and never retries a failed operation. Both arms continue independently via fail-fast false. Resource samples are capped at 120 and contain only CPU, memory, block I/O and process counts; no request payloads, credentials or environment dump. Existing failure probe records collection state and cycle ledger. Missing samples are diagnostic gaps, not a gate waiver. No runtime or transport default change.
+
+Inspect benchmark.json, exit-status.txt and resources.tsv from both artifacts. Retain original failure artifact and compare timings and failure phases; if inconclusive, use controlled matched-host repetitions under identical workload only as needed. No merge of production transport changes or closure of Issue #15 on this evidence alone.
