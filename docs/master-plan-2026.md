@@ -1,5 +1,18 @@
 # Master Plan — 2026-12-09
 
+## Issue #15 follow-up reliability evidence and M05b hold — 2026-12-10 22:04 ICT
+
+- Rechecked master 1544c3160596d812cbed4131770d7b20001c0fb5 and push CI/Security both successful; #18 c8d87ff and #17 d113f05 unchanged. #18 14/14 workflows still successful. Issue #9 has only prior source identity and consolidation comments, no owner-approved rights, frozen excerpts, actual reviewer labels or private compute approval. Keep preferred #18 draft and #17 preserved. Original compression gate failed. No fresh acceptance or merge.
+- Issue #15: re-read complete 100k transaction benchmark job logs from selected existing runs (not a new controlled experiment or exhaustive population). Every regular job below used default transport, 5 cycles, 8 workers, 400 reads, 15 upserts and 5 deletes in each guarded/optimized mode, both passed, failures empty. Values guarded->optimized read p95 ms / refresh ratio:
+  - 48358859192 job 148841371364, same-head retry of earlier failed #13: 4560.28->3149.38 / 0.452995.
+  - 48468073988 job 148885068184: 4522.85->3415.30 / 0.517150.
+  - 48477597050 job 148916887648: 4440.06->3386.68 / 0.498189.
+  - 48484949274 job 148941408080: 4696.99->3557.26 / 0.512884.
+  - 48492321468 job 148965985026: 4528.04->3398.66 / 0.510162.
+- Across these five successful regular jobs only: 4000 reads, 150 upserts and 50 deletes across both modes; median within-job read p95 reduction 24.49% (range 23.72–30.94%), median refresh reduction 48.98% (range 48.28–54.70%). These are medians of paired job summaries, not pooled latency or a failure-rate estimate. Different heads/runners; selected successes cannot quantify recurrence probability. Original failure job 148499516337 remains in ledger.
+- Separate diagnostic PR #16 run 48467968387: default job 148884724168 and no_keepalive job 148884724456 both passed with full workload; read p95 3281.95->2073.16 and 3407.97->2184.81, refresh ratio 0.394203 and 0.404387 respectively. Different runner conditions, do not pool with regular runs or infer causality. Resource TSV not independently inspected. All seven reviewed successful jobs total 5600 reads, 210 upserts and 70 deletes; not a production stress guarantee.
+- Maintain default transport, timeout, gates, rollback/integrity checks. Do not close #15 or launch blind reruns on evidence of these successes. On a new timeout preserve exact head/run/job/attempt and failure artifacts, compare cycle/lock/transport/resource evidence using merged diagnostic tooling and isolate matched repeated experiments if required. This audit adds no runtime change. M05b still blocked on #9 and original RRF, M06b dependency blocked. Four full original groups and M05a/M06a/M06a+ accepted. Documentation checkpoint only, no production approval.
+
 ## M05b acceptance consolidation and owner handoff — 2026-12-10
 
 - Exact PR #18 c8d87ffeb92a9b930e92c106d16ca383afe6a295 on master 1544c31: 14/14 workflows, 29/29 jobs passed, no skipped workflow steps; CI 48492321408 Python 3.12 job 148965984777: 920 passed, one skipped, three warnings. Independent protocol 48492321552: 60 passed. Foundation 48492321331: 71+159+78=308 tests and all four benchmark commands passed. Semantic 48492321477: hierarchy sections 24/24, overview 12/12; 48 shared pairs, 1192 input tokens, 6017.93 ms combined. Known lexical/global/RRF/partition 9/10/8/11 out of 12; later-authored all 12/12. Original aggregate compression remains false, partition diagnostic true, independent_holdout_verified=false. No new quality claim or threshold change.
