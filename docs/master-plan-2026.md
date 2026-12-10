@@ -1,5 +1,14 @@
 # Master Plan — 2026-12-09
 
+## M05b handoff accepted technically; source identity verified, owner review pending — 2026-12-10
+
+- Canonical PR #17 d113f05 against master 1544c31: 14/14 workflows passed. CI 48485246416 Python 3.12 job 148942389207: 910 passed, one skipped, three warnings. Review protocol 48485246293: 50 passed. Semantic 48485246341: 45 passed, lexical and semantic sections 24/24, overview 12/12. Original known hybrid RRF and aggregate compression report remain false; no quality waiver.
+- Alternative PR #18 e202130: 14/14 workflows passed; CI 913 passed/1 skipped/3 warnings, protocol 53 passed, semantic 45 passed; same hierarchy results and aggregate compression false. Its reviewer-template helper and extra tests remain available on its original branch. Canonical #17 uniquely includes source-bound suite export and predeclared common-rubric handoff. Do not merge both or launch redundant CI. Preserve both exact heads; no production promotion.
+- Public-source verification: all six proposed chapter revisions were corroborated by the permanent-link footers on the accessible canonical Wikisource chapter pages (100834, 100842, 9161, 9162, 13610, 13611). Direct oldid-only URLs could not be opened by retrieval tool, but canonical pages and revision identities were inspected. Rights notices and edition evidence documented in source plan; rights, transcription fidelity and exact extraction bounds still require owner verification. No source text or labels copied into repository; no inference on proposed corpus.
+- Next action is owner-approved source freeze and two independent blind readers under the existing rubric, not another generic tooling iteration or rerun. Original independent quality and compression acceptance gates remain. Issue #15 remains unresolved, default transport unchanged. Master stays 1544c31; M01–M04 and M05a/M06a/M06a+ verified. M06b source-bound graph and M07–M10 retain dependencies and quality blockers. No release.
+- This documentation-only checkpoint is separate from the tested PR #17 head to preserve exact CI evidence; no new workflow required solely for audit documentation.
+
+
 ## M05b canonical private review handoff — 2026-12-10
 
 - PR #17 exact head 76f60e2 against 1544c31: all 14 workflows passed, CI 904 passed/1 skipped/3 warnings; review protocol 44 passed, including CI isolation and optional partition CLI. Semantic hierarchy 24/24 sections and 12/12 overview; original RRF and aggregate compression false. Issue #9 has no comments and no independent human evidence. No merge.
