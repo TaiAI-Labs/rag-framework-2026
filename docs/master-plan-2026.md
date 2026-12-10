@@ -1,5 +1,17 @@
 # Master Plan — 2026-12-09
 
+## M06 query regression evidence and next decision — 2026-12-10
+
+- Independently read original failed 100k job 148499516337: optimized mode, cycle_index 0, mixed_workload phase, eight reader errors (indices 0 through 7), elapsed 5468.81 to 5748.52 ms, Qdrant ResponseHandlingException caused by ReadTimeout. Read lock wait p95 1591.39 ms and hold p95 5666.60 ms; write wait p95 5022.41 ms and hold p95 1453.61 ms. These are observed timings, not proof of root cause.
+- Current retry job 148841371364 was running isolated benchmark at last job inspection. No duplicate rerun. The first failed artifact is retained as transaction-optimization-100000-80, artifact 16311343660. Original failure remains part of acceptance evidence.
+- Exact-head 10k and 50k logs passed: refresh ratios 0.25554 and 0.38900; read p95 in ms 514.69 to 240.25, and 1610.83 to 1011.91 respectively. Do not aggregate with incomplete 100k result.
+- Closed alternative PR #14 completed 14/14 workflows; its 100k job 148500368711 passed, refresh ratio 0.40855, read p95 3525.17 to 2217.97 ms. Different head/runner, not evidence that PR #13 passed or that one query API is superior. Keep #14 closed, no merge or rerun.
+- PR #13 diff has seven paths, none touching retrieval, transaction benchmark, transport, storage schema or runtime configuration. The original timeout resembles historical M03 intermittent failures. No proven causal relationship to new structural query API.
+- Preserve original exact-head gate. If retry succeeds, inspect full original A/B thresholds and rollback/reader evidence and explicitly record intermittent recurrence risk before any merge decision. If retry fails again, stop blind reruns; isolate matched 100k control/candidate jobs with the same pinned service and unchanged workload. Record bounded server/container CPU, memory, optimizer/collection status and transport error phase without source text, keys, new retries or timeout relaxation. Evaluate transport changes separately; no default change.
+- Next functional priority after query acceptance: review the source-bound graph dependency closure and the outstanding M05b quality evidence rather than continually adding unrelated structural layers. Independent review Issue #9 and compression failure remain blockers. No production approval.
+- Documentation-only audit update; keep tested PR #13 commit unchanged. No new CI triggered by opening another candidate PR.
+
+
 ## M06 structural graph query accepted in isolation; transaction regression retry — 2026-12-10
 
 - Canonical PR #13 head a3d689e against master 3cda8cc: 14 completed workflows, 13 passed and one failed. CI 48358859188 Python 3.12: 653 passed, one skipped, three warnings. Structural acceptance 48358859205: 49 passed (20 existing storage + 29 new query tests), 54/54 synthetic A/B query results identical (zero mismatches).
