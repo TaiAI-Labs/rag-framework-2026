@@ -1,5 +1,16 @@
 # Repository Consolidation & Modular Integration 1.0 — 2026-12-09
 
+## M06 structural graph query accepted in isolation; transaction regression retry — 2026-12-10
+
+- Canonical PR #13 head a3d689e against master 3cda8cc: 14 completed workflows, 13 passed and one failed. CI 48358859188 Python 3.12: 653 passed, one skipped, three warnings. Structural acceptance 48358859205: 49 passed (20 existing storage + 29 new query tests), 54/54 synthetic A/B query results identical (zero mismatches).
+- Structural benchmark per 18 queries: 100 nodes SQLite including validation 0.03771079 s, RAM reference excluding validation 0.00074427 s; 1000 nodes 0.33790678 s vs 0.00543779 s; 4096 nodes 1.29288576 s vs 0.02372332 s. Not an equal-cost speed comparison; full projection validation retained. No semantic approval.
+- Security 48358859194 succeeded after previous Ubuntu mirror failure. All other triggered workflows except transaction optimization succeeded.
+- Transaction A/B 48358859192: 10k/80 and 50k/80 jobs passed; 100k/80 job 148499516337 failed during isolated mixed benchmark (5 cycles, 8 workers, 80 readers/cycle). Guarded mode passed; optimized mode failed with multiple Qdrant REST query_points ResponseHandlingException / httpx ReadTimeout, including settle_cycle reader errors. Guarded read p95 4245.574 ms and write+verify p95 5714.893 ms. No complete optimized comparison; do not infer integrity loss or declare a speed win. Runtime retrieval and benchmark source paths are unchanged by PR #13 (only graph query, tests, graph workflow, benchmark and docs changed). The timeout's underlying cause remains unverified; prior M03 transport incidents remain relevant.
+- Requested one rerun of failed 100k/80 job on unchanged exact head; GitHub accepted. Do not change timeouts, workers, quality thresholds, transport defaults or ignore failed cycles. If repeated timeout, isolate same workload on accepted master and compare with candidate under identical pinned Qdrant/runner settings; inspect server CPU/memory, index/optimizer state, transport timing and cycle error ledger. Record failures, do not cherry-pick retries.
+- No merge until all applicable exact-head regressions complete successfully and repeat-failure investigation is resolved where required. Master 3cda8cc unchanged; M06a verified, structural query remains candidate. PR #14 alternative closed unmerged per prior audit, do not duplicate. M05b Issue #9 still has no comments, compression and source-bound graph gates remain mandatory. Four full original modules accepted plus M05a/M06a.
+- Record this checkpoint on existing integration/m06a-query-audit only, not PR #13; preserve the tested commit and avoid triggering unrelated CI.
+
+
 ## M06a+ query candidate reconciliation — 2026-12-09
 
 - M06a master post-merge CI and security passed on 3cda8cc.
