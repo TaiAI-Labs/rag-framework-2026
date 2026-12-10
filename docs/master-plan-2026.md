@@ -1,5 +1,11 @@
 # Master Plan — 2026-12-09
 
+## M05b private handoff CI regression correction — 2026-12-10
+
+- PR #18 exact 81fc2cac69b66110b57270a0690ce2085dccfe4e: 14/14 workflows completed, 11 passed and three failed. CI run 48477597118: Python 3.12 911 passed, one failed, one skipped, three warnings; all three Python test jobs failed same case; lint passed. Foundation 48477597140: failing compression/budget test step 76 passed, one failed; later foundation benchmark commands not executed. Independent review protocol 48477597135: 51 passed, one failed. Semantic, Security, transaction A/B and remaining workflows passed. Preserve original failures and do not accept skipped downstream foundation steps.
+- Root cause verified in original logs and source: test_template_rejects_invalid_reviewer mistakenly supplied literal backslash-x00 rather than a NUL character. Production template and shared label validation already reject actual NUL. Replace erroneous test fixture with explicit chr(0); add positive regression proving literal backslash-x00 is accepted consistently in template and completed-label preflight. No runtime code, model, scoring budget, workflow, threshold or validation-policy change. This is a correction of our test authoring error, not a waiver or skipped test.
+- Amend the existing PR #18 by a normal fast-forward commit (no force push). Require fresh exact-head CI, protocol and foundation including downstream benchmarks; inspect all triggered checks, do not treat old successes as new head results. Master 1544c31 remains accepted. Issue #9 still requires owner-confirmed source rights and two actual independent reviews, original RRF known failure remains unresolved; no M05b merge/default promotion or M06b dependency bypass. Four full original groups accepted plus M05a/M06a/M06a+. No production approval.
+
 ## M05b private review handoff candidate — 2026-12-10
 
 - Master 1544c3160596d812cbed4131770d7b20001c0fb5 verified; PR #16 post-merge CI 48471375578 and Security 48471375552 both completed successfully. Qdrant diagnostic tooling only, no transport default change or closure of Issue #15.

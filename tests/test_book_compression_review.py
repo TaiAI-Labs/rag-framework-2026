@@ -122,10 +122,19 @@ def test_blank_compression_template_binds_exact_source():
         preflight_compression_reviews(chapters, WORK, [template, template])
 
 
-@pytest.mark.parametrize("reviewer", ["", " a", "a ", "a\\x00", "a"*129, None])
+@pytest.mark.parametrize("reviewer", ["", " a", "a ", "a" + chr(0), "a"*129, None])
 def test_template_rejects_invalid_reviewer(reviewer):
     with pytest.raises(ValueError):
         compression_reviewer_template(source(), WORK, reviewer)
+
+
+def test_literal_backslash_x00_is_not_a_nul_character():
+    reviewer = "a" + chr(92) + "x00"
+    template = compression_reviewer_template(source(), WORK, reviewer)
+    assert template["reviewer_id"] == reviewer
+    labels = reviews(source())
+    labels[0]["reviewer_id"] = reviewer
+    assert preflight_compression_reviews(source(), WORK, labels)["planned_pairs"] == 4
 
 
 def test_preflight_matches_comparison_without_scoring():
