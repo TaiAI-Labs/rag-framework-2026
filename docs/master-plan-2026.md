@@ -1,5 +1,11 @@
 # Master Plan — 2026-12-09
 
+## M05b reconciled candidate verified; fresh checks pending — 2026-12-10 23:04 ICT
+
+- Master 508040e774c275a0ec19a78b1c473f50070d685c: post-merge CI 48584323590 and Security 48584323723 both completed success; CI Python 3.12 job 149286352026 661 passed/1 skipped/3 warnings. PR #19 technical integration complete. Issue #15 remains open; no root-cause conclusion.
+- A concurrent session completed the preferred PR #18 reconciliation as 74de88fcddd92a6308f290f21e324a3975b6ee32 while another prepared a tree. Branch-head guard prevented redundant write. Verified live head/base, both parents c8d87ff and 508040e, tree 58cb922aa7e5dd180d8f71eceb362b6268b01076; 79 paths differ from master, all 77 non-governance candidate blobs preserved, all five non-governance PR #19 diagnostic blobs preserved, zero files lost from either parent. Master/candidate/new blob counts 336/409/411. No duplicate PR, no force push, no runtime or gate change. Master Plan on PR #18 already updated with reconciliation; source plan and other historical audit documents remain on planning branch.
+- Fresh exact-head workflows on 74de88f observed: 9 in progress and 5 queued at initial inspection. Old 920 CI/60 protocol/14 workflows remain historical only. Check all exact-head results before any new integration. Issue #9 remains at two prior audit comments; independent reader evidence, authorized exact source/edition and private compute still missing, known original RRF gate remains false. Keep PR #18 draft; no M05b merge/default promotion, M06b/M07–M09 dependency/quality blockers unchanged. No production approval.
+
 ## PR #19 server-query diagnostic merged — 2026-12-10
 
 - Exact candidate 6568ca938bbd3b3114de2397919830b8a41cdd43: 5/5 workflows, 12/12 jobs, zero skipped workflow steps; CI 48580359166 Python 3.12 661 passed/1 skipped/3 warnings. Security, container, disaster recovery and diagnostic all pass. Both diagnostic jobs passed eight new parser tests and existing regression suites.
