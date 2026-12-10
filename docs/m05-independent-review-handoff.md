@@ -40,3 +40,16 @@ python -m scripts.book_compression_review compare --input work.json --review-a c
 ```
 
 Send identical frozen bundle and only the corresponding blank template to each reader before predictions. Fill every empty value with important, other or uncertain. Validate checks exact compression digest, distinct declarations, complete labels and bounded source plan without loading a model. It reports resolved fraction and quarantine counts, not an acceptance decision. Compare retains legacy three methods unless explicitly opted in to the fourth. All four use shared safe-source scoring, same unique-sentence cap, existing budget and quarantine rules. Keep actual private files off GitHub and Actions; the CLI rejects GitHub Actions before opening inputs. Synthetic tests mock the local environment only. Preserve old RRF failure, independent human floors, rights verification and owner approval; no automatic acceptance or promotion. PR #17 authored partition diagnostic 11/12 known and 12/12 later-authored is not independent holdout evidence.
+
+## Optional shared blind labels (freeze both protocols first)
+
+If the owner chooses a single salience annotation exercise for both hierarchy and compression, freeze the same source and the compression plan **before** either reader sees predictions or supplies labels. Inform both readers that their common important/other/uncertain labels will be used for both tasks. Never retroactively call a previously exposed source an independent holdout. The new plan binds each compression digest and fixed cap to the hierarchy source; it does not attest time or reviewer independence.
+
+```sh
+python -m scripts.book_real_suite compression-plan --input source.json --out compression-plan.json
+# Only after both readers independently complete a.json and b.json:
+python -m scripts.book_real_suite compression-export --input source.json --plan compression-plan.json --review-a a.json --review-b b.json --work-id WORK_ID --reader a --out compression-a.json
+python -m scripts.book_real_suite compression-export --input source.json --plan compression-plan.json --review-a a.json --review-b b.json --work-id WORK_ID --reader b --out compression-b.json
+```
+
+Repeat export per work, use exactly matching work.json for compression validate/compare above. Export preflights every work and both full submissions; it preserves reviewer declarations and label values (including disagreement), binds the distinct compression digest and never generates labels or predictions. Outputs remain private. This removes duplicate annotation work, not the requirement for two actual independent readers. The owner must verify rights, source freeze chronology and independence. Original separate-template route remains supported; unchanged hierarchy and compression gates still apply. No real private input in GitHub Actions; local model execution remains required for private compression comparison.
