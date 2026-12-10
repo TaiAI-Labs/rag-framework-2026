@@ -32,3 +32,16 @@ Edition evidence: Viet Nam su luoc volume I index identifies the 1971 Trung Tam 
 
 Owner must approve the works/editions and applicable rights basis; choose and record contiguous prose bounds before seeing predictions; document removal of page navigation/footnote markers without altering substantive wording; freeze source digest and record extraction boundaries privately. Historical prose is evaluated for faithful salience, not modern factual accuracy. Obtain two actual independent readers, declare common salience rubric before review if using unified export. No text, labels, source hashes or private reports have been imported here. Do not claim independent review or merge on this source check alone.
 
+
+## Owner execution checklist — consolidated checkpoint 2026-12-10
+
+Use PR #18 exact c8d87ffeb92a9b930e92c106d16ca383afe6a295 as the preferred next review candidate; PR #17 remains a preserved tested alternative. No new benchmark or model prediction on the proposed corpus has been run.
+
+1. Verify the three works and six chapters above, exact edition/transcription, applicable rights and attribution for the intended use. The source identity checkpoint is not rights clearance. Record approval and date privately; do not mark an unknown edition as verified.
+2. Before any model predictions, select one coherent contiguous excerpt per chapter, document exact revision, start/end boundaries and extraction rules; preserve substantive text and punctuation. Use the existing limits (three distinct works, >=2 genres, >=6 chapters, <=512 sentences per work, <=2048 overall), without targeting labels or model scores. Store the multi-work source.json and separate per-work JSON privately.
+3. If using shared labels, freeze both protocols first with the candidate's book_real_suite prepare and compression-plan commands. Inform both readers of the common essential-sentence rubric and obtain agreement to use it for both tasks. Prepare two distinct blank templates. Do not send model predictions or another reader's labels.
+4. Reader instructions (Vietnamese): Đọc toàn bộ đoạn văn theo thứ tự. Với mỗi câu, chọn important nếu câu chứa ý chính thiết yếu để hiểu đoạn; other nếu câu chỉ là chi tiết phụ; uncertain nếu chưa thể quyết định. Không bắt buộc số lượng nhãn important, không sửa câu hoặc mã câu, không xem đáp án của người khác. Gửi lại tệp riêng sau khi điền đủ tất cả câu.
+5. Arrange an approved private execution environment. Existing CLI is disabled in GitHub Actions; do not use hosted CI for real source or labels. Use the candidate's assembly, score, compression-export, validate and compare commands in docs/m05-independent-review-handoff.md. Verify all source/reader evidence separately. Preserve both full original submissions, frozen digests, plan and reports privately.
+6. Check the unchanged gates and record only appropriate sanitized aggregate results plus owner verification in Issue #9. Do not post source text, reviewer identities or labels. The known original RRF failure remains separate. No merge until all mandatory gates are satisfied and fresh exact-head checks pass.
+
+Owner response needed (not yet received): confirmed source editions and rights basis; two actual independent reviewers arranged; approved private execution environment. A statement of intent alone does not count as completed review or rights proof.
