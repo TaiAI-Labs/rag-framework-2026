@@ -1,5 +1,14 @@
 # Master Plan — 2026-12-09
 
+## M06a+ post-merge verified; Issue #15 targeted transport investigation — 2026-12-10
+
+- Master d80fea5 post-merge CI 48464191783 and Security 48464191742 both completed successfully. PR #13 structural query fully accepted; 653 tests before merge, 49 graph tests, 54/54 synthetic parity. Four full original groups plus M05a, M06a and M06a+ verified.
+- Issue #9 still has no comments or independent human source-review evidence; M05b and reviewed graph quality remain blocked. Keep existing PR #11 and original PR #8 intact. Do not add unrelated structural features or lower quality gates.
+- Issue #15: existing qdrant-transport-ab workflow compares retrieval, ordinary and sustained mixed loads but sustained does not set --optimization-ab. Add targeted two-arm diagnostic for exact original failing 100k optimization workload (5 cycles, 8 workers, 80 readers/cycle), pinned existing Qdrant image and dependency checks, unchanged timeout/defaults/gates. Compare default and existing CI-only no_keepalive experiment; each arm uses separate GitHub-hosted runner/service, no claim of matched host or causal proof. Both run original regression tests and preserve benchmark exit status and error ledger; bounded docker CPU/memory/block I/O/PID samples recorded separately, possible observer overhead disclosed. No automatic retries, no production change or promotion.
+- This diagnostic candidate is not a fix. Require observed results and repeatable evidence before recommending transport changes. Original failure and successful retry retained. If both pass, root cause remains unresolved; if either fails, retain and inspect evidence. No production release or Issue #15 closure based on one pair.
+- Master Plan includes previous acceptance and audit checkpoints; new draft requires fresh relevant checks. Full M06b source-bound graph gates, M07–M09 quality blockers and M10 deferred unchanged.
+
+
 ## M06a+ structural query merged — 2026-12-10
 
 - PR #13 candidate a3d689e on 3cda8cc: all 14 workflows and 29 jobs completed successfully, no skipped workflow steps. CI 48358859188: 653 passed, one skipped, three warnings. Graph workflow 48358859205: 49 passed, 54/54 synthetic query comparisons, zero mismatches. Security retry succeeded. PR #14 remains superseded and closed per audit.
