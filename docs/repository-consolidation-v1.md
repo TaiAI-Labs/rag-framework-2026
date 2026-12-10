@@ -1,5 +1,27 @@
 # Repository Consolidation & Modular Integration 1.0 — 2026-12-09
 
+## M06 structural query candidate — post-merge base verified (2026-12-10)
+
+- M06a master 3cda8cc post-merge CI 48353698743 and Security 48353698819 both completed successfully; independently accepted storage only.
+- Add opt-in query_projection using the accepted SQLite storage schema. Verify caller-supplied expected projection and every normalized row in the same read transaction as exact-phrase lookup and indexed undirected breadth-first traversal. Depth 0–3, result cap 1–128, filter every visited node by work/edition, lexical ID order per layer, induced edges in original ordinal order, exact reachable and omitted counts. No inferred relations, no runtime wiring or migration.
+- Preserve full validation, including materialization of expected/normalized projection; no claim of memory or latency improvement. Benchmark against independent in-memory traversal on authored fixtures at 100/1000/4096 nodes, 18 queries each, zero-mismatch gate; report timings with asymmetric validation cost explicitly named. Retain original storage tests; new parity, filter, cycle, literal phrase, bounds, corruption, replacement, slot isolation and read-transaction tests.
+- Candidate remains draft pending fresh CI, dedicated structural workflow, security and applicable regressions. Original reviewed graph builder/index/disk/scale/crash acceptance remains mandatory; no M05b human or compression gate waiver. Issue #9 has no comments at inspection. Full original groups 4/10, plus M05a and M06a accepted. M07–M09 blockers and M10 deferred.
+
+
+## M06a accepted and merged; structural query boundary — 2026-12-09
+
+- PR #12 candidate d810cbb against 9680e76 passed all fourteen workflows and 29 jobs; no skipped workflow steps. Standard CI 48350138832: 624 passed, one skipped, three warnings on Python 3.12. Structural run 48350139102: 20 passed in 0.90 seconds; exact synthetic scale parity at 100, 1000 and 4096 nodes; rollback, abrupt process exit, corruption rejection and private path tests passed. Recovery 48350139068: 26 passed.
+- Security run 48350138719: remaining history/current Gitleaks findings zero; pip-audit zero and no unaudited packages; Trivy image/rootfs zero under configured policy; restart persistence passed. Other triggered regressions passed.
+- Concurrent integration merged PR #12 as 3cda8cc. Verified master identical to merge and all six changed blobs identical to accepted candidate. Six integration commits and 197 distinct changed paths versus original baseline; original archive unchanged.
+- Master push CI 48353698743 and Security 48353698819 in progress at inspection. Require both to pass before staging further implementation.
+- Reconciled M05b PR #11 at ddc7162 passed 14 workflows and 848 CI tests. Semantic run 48349627253: 42 tests, lexical and semantic section hits 24/24, overview 12/12; separate compression comparison still passed=false. Issue #9 remains open with no owner review evidence. No M05b merge or promotion.
+- PR #11 now reports not mergeable after M06a integration. Preserve its branch and original PR #8 history. Do not force-push, close or overwrite M06a. Reconcile shared docs and dependency paths only when necessary for independent quality acceptance, rather than trigger another full CI cycle solely because owner evidence is absent.
+- Next structural increment: bounded exact-phrase graph navigation over M06a projection. Reuse existing schema and exact expected projection contract; do not read or trust a stored projection as the expected input. Validate snapshot and normalized rows inside the same read transaction as traversal, then hold a point-in-time read view or return materialized results before closing. Preserve private-file assumptions and explicit semantic_verified=false and production_approved=false.
+- Compare an independent deterministic in-memory reference and indexed SQLite traversal using identical synthetic graph and query sets: depth 0 through 3, limits 1 through 128, work/edition filters, ordered seeds and frontier, original edge order, exact omission accounting, empty hits, cycles, slot isolation, replacement and tampered-row rejection. Parameterized queries, bounded traversal, no inferred semantic edges. Add synthetic scale checks at 100/1000/4096 nodes and report actual timings without unproven speed claims. No weakening of archived reviewed graph benchmarks.
+- Do not build or promote a reviewed graph, NLI, generation or cross-book semantic candidate through this structural API. Full M06b still depends on reviewed claim/synthesis/argument-map and cross-book closure. Keep archived graph builder/index/disk/crash/scale tests intact for eventual source-bound integration.
+- M01–M04 complete; M05a post-merge accepted; M06a merged with post-merge checks pending; M05b/M06b remain blocked on quality/dependency; M07–M09 quality blockers retained; M10 pending. Four of ten original complete groups, plus two infrastructure subdivisions. No production approval.
+
+
 ## M06a structural projection candidate — 2026-12-09
 
 - M05a master post-merge checks passed on 9680e76. M05b reconciled on 93e41af; 79 paths versus master (75 added, four shared changed). Original PR #8 unchanged; no additional quality PR triggered while owner labels are missing.
