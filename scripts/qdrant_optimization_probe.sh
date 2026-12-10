@@ -26,9 +26,24 @@ stop_sampler() {
 }
 trap stop_sampler EXIT
 printf '%s\n' "$RAG_BENCHMARK_QDRANT_TRANSPORT" > "$out/transport.txt"
+started=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)
 set +e
 python -m scripts.benchmark_mixed_read_write --documents 100000 --optimization-ab --cycles 5 --workers 8 --readers-per-cycle 80 --out "$out/benchmark.json"
 status=$?
 set -e
 printf '%s\n' "$status" > "$out/exit-status.txt"
+stop_sampler
+trap - EXIT
+# Aggregate only isolated synthetic query access logs; never persist raw logs.
+# A diagnostic failure is recorded separately, never masks benchmark exit status.
+set +e
+timeout 15s docker logs --since "$started" "$QDRANT_DIAGNOSTIC_CONTAINER" 2>&1 | \
+  python -m scripts.qdrant_server_query_summary > "$out/server-query-summary.tmp"
+collector_status=$?
+if [[ "$collector_status" == 0 ]]; then
+  mv "$out/server-query-summary.tmp" "$out/server-query-summary.json"
+  collector_status=$?
+fi
+rm -f "$out/server-query-summary.tmp"
+printf '%s\n' "$collector_status" > "$out/server-query-collector-status.txt"
 exit "$status"
