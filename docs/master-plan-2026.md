@@ -1,5 +1,12 @@
 # Master Plan — 2026-12-09
 
+## M05b reconciled onto accepted retrieval diagnostic master — 2026-12-11
+
+- Live master bcbf047 verified after PR 22 squash; push CI run 48717585549 and Security run 48717585616 both completed successfully.
+- Reconciled preferred draft PR 18 as 3884812a096522ac5ff96bbbfe50fc1c47bf20a0 with parents 13af2fd and bcbf047. Recursive tree comparison of common base, both parents and merged tree verified all 77 non-governance candidate changes and five non-governance master changes, with both governance documents combined. Blob counts base 336, master 339, candidate 411, reconciled 414; no mismatches. Non-force expected-head ref update succeeded; live PR head/base verified. Initial full-tree creation failed; smaller verified overlay succeeded without overwriting either parent.
+- Fresh workflows on new head not yet listed at first inspection; previous fourteen successes are historical only. Require all applicable exact-head regressions including transport diagnostics. No duplicate dispatch or merge before quality gates.
+- Issue 9 still lacks owner-approved source editions/rights, two actual blind human submissions and compliant compute; original compression gate failed. M06b dependency hold and M07-M09 quality blockers unchanged. Keep PR 18 draft, preserve alternatives and transport issues. No runtime ranking/default/gate changes or production approval.
+
 ## PR #22 10k retrieval transport diagnostic merged — 2026-12-11
 
 - Exact candidate dd800cfdf15a2f387c4d15068a281b45a0bade26 on 508040e: 6/6 workflows, 14/14 jobs, no skipped steps. Standard CI 48714308116 Python 3.12 job 149744946776: 666 passed/1 skipped/3 warnings. Retrieval diagnostic 48714308296 and 100k regression 48714308114 both arms passed; security, container, disaster recovery passed. No outstanding review threads. Squash merged #22 as bcbf04785bd9e49da1be14634e6e59479a400d2f; live master and all seven changed blobs verified identical to accepted head. Postmerge CI 48717585549 and Security 48717585616 in progress at inspection; require both before further integration.
