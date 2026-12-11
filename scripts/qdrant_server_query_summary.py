@@ -3,6 +3,7 @@
 Not a latency gate or per-request client/server correlation. Do not persist
 raw logs, payloads, environment values or arbitrary collection names.
 """
+import argparse
 import json
 import math
 import re
@@ -23,7 +24,14 @@ QUERY = re.compile(
 TARGET = re.compile(rb'"POST /collections/mixed_[a-f0-9]{32}/points/query HTTP/')
 
 
-def summarize(stream, *, max_lines=MAX_LINES, max_bytes=MAX_BYTES):
+def summarize(stream, *, max_lines=MAX_LINES, max_bytes=MAX_BYTES, family="mixed"):
+    if family == "mixed":
+        query, target = QUERY, TARGET
+    elif family == "retrieval":
+        query = re.compile(QUERY.pattern.replace(b"mixed_", b"load_test_"))
+        target = re.compile(TARGET.pattern.replace(b"mixed_", b"load_test_"))
+    else:
+        raise ValueError("Invalid synthetic collection family")
     groups = {}
     bytes_read = lines_read = 0
     while True:
@@ -34,9 +42,9 @@ def summarize(stream, *, max_lines=MAX_LINES, max_bytes=MAX_BYTES):
         bytes_read += len(line)
         if len(line) > MAX_LINE or lines_read > max_lines or bytes_read > max_bytes:
             raise ValueError("Server log exceeds diagnostic budget")
-        if not TARGET.search(line):
+        if not target.search(line):
             continue
-        match = QUERY.search(line)
+        match = query.search(line)
         if match is None:
             raise ValueError("Malformed synthetic query access log")
         seconds = float(match["seconds"])
@@ -70,8 +78,11 @@ def summarize(stream, *, max_lines=MAX_LINES, max_bytes=MAX_BYTES):
 
 
 def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--family", choices=("mixed", "retrieval"), default="mixed")
+    args = cli.parse_args()
     try:
-        result = summarize(sys.stdin.buffer)
+        result = summarize(sys.stdin.buffer, family=args.family)
     except (ValueError, OSError, OverflowError):
         print("Server query diagnostic unavailable or invalid", file=sys.stderr)
         return 2
