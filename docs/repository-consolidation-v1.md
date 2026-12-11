@@ -1,5 +1,13 @@
 # Repository Consolidation & Modular Integration 1.0 — 2026-12-09
 
+## Issue #21 — targeted 10k diagnostic candidate; M05b hold — 2026-12-11
+
+- Verified live #18 13af2fd, all 14 latest workflow attempts successful, retry 48708795986 job 149735908189; initial 13/14 retained. CI 931/1 skipped, protocol 63, semantic 45; original compression aggregate false and independent_holdout_verified=false. Retry evidence and owner checklist already consolidated on planning/m05b-source-verification at 1f50bcf2eb4f59f6ccae6dc3972027dfa34194bb; no duplicate #18 rerun. Issue #20 closed as duplicate; #21 and #15 remain open.
+- Historical Issue #2 comment records no_keepalive EBADF in 47119110260 on 2026-12-04; this is a separate observed incident, not causal proof. Static review at 508040e: ThreadPoolExecutor joins before worker_lifecycle cleanup; store.close releases only owned client; no cleanup error in initial ledger. No demonstrated application close race. Need bounded observation, not a speculative runtime fix.
+- Independent diagnostic candidate: exact 10k retrieval command under both existing isolated transport modes, original pinned Qdrant, unchanged gates/workload and exit code. Shared bounded server log parser adds explicit retrieval family; mixed default unchanged. New tests for family isolation/malformed records. Dedicated 10k workflow, existing 100k workflow also triggers due shared parser regression coverage. Require fresh exact-head CI/security/applicable diagnostics and inspect artifacts before merge. No claims of root cause, transport superiority or production acceptance. No retries, runtime/default changes or quality waivers.
+- M05b remains draft on Issue #9 and original compression gate; M06b dependency/M07–M09 quality gates unchanged, M10 deferred. Preserve all historical audits separately and master 508040e until verified. This candidate is diagnostic only, independent of M05b.
+
+
 ## Qdrant server-query diagnostic follow-up — 2026-12-10
 
 - Master 1544c31 remains accepted; PR #18 c8d87ff 14/14 workflows and 920 CI tests; #9 has no new rights/reader/compute evidence. Keep both book candidates unchanged and draft, no M05b quality waiver or M06b bypass. No duplicate book workflows.
