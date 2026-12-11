@@ -1,5 +1,11 @@
 # Repository Consolidation & Modular Integration 1.0 — 2026-12-09
 
+## M05b exact-head semantic artifact audit — 2026-12-11
+
+- Semantic artifact 16485267409 independently downloaded and ZIP SHA-256 verified against GitHub metadata: 8032a5f578bff92736d6e3908ffda217f733b86a5fd7a8d02f794f2c844ef55e. It contains book-semantic.json with complete=true, structural benchmark passed=true, 24/24 lexical hits, 24/24 semantic hits and 12/12 overview hits across the authored 3-book/12-chapter fixture; pinned model BAAI/bge-reranker-v2-m3 revision 4fbe71308d6800b0dc717b8c148c8d399deb909d.
+- Compression diagnostic in same artifact: known semantic_global 10/12, hybrid RRF 8/12 (failed), semantic_partition 11/12; later-authored fixture each method 12/12. Shared scorer: 48 pairs, 1192 input tokens, 3689.44 ms. Aggregate compression_comparison.passed=false, semantic_verified=false, production_approved=false, independent_holdout_verified=false. Do not promote partition method from disclosed authored cases or tune against known labels. These figures are diagnostic only, not independent book acceptance.
+- Exact-head workflows remain 14/14 and jobs 29/29 success; Standard CI 931 passed/1 skipped/3 warnings, review protocol 63 passed. Retrieval 10k rerun passed; original EBADF failure preserved. Master 508040e unchanged. PR #18 remains draft because owner-approved sources/rights, actual two independent blind reviews, private local execution and original quality gates are outstanding.
+
 ## M05b latest exact-head recovery and rights screening — 2026-12-11
 
 - Exact head 13af2fd on master 508040e: 14/14 latest workflows pass after targeted 10k retrieval rerun; CI 931 passed/1 skipped/3 warnings, review protocol 63 passed, semantic 45 passed. Original compression quality comparison remains failed; no independent holdout.

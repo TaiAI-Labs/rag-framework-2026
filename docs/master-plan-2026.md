@@ -1,5 +1,11 @@
 # Master Plan — 2026-12-09
 
+## M05b exact-head semantic artifact audit — 2026-12-11
+
+- Semantic artifact 16485267409 independently downloaded and ZIP SHA-256 verified against GitHub metadata: 8032a5f578bff92736d6e3908ffda217f733b86a5fd7a8d02f794f2c844ef55e. It contains book-semantic.json with complete=true, structural benchmark passed=true, 24/24 lexical hits, 24/24 semantic hits and 12/12 overview hits across the authored 3-book/12-chapter fixture; pinned model BAAI/bge-reranker-v2-m3 revision 4fbe71308d6800b0dc717b8c148c8d399deb909d.
+- Compression diagnostic in same artifact: known semantic_global 10/12, hybrid RRF 8/12 (failed), semantic_partition 11/12; later-authored fixture each method 12/12. Shared scorer: 48 pairs, 1192 input tokens, 3689.44 ms. Aggregate compression_comparison.passed=false, semantic_verified=false, production_approved=false, independent_holdout_verified=false. Do not promote partition method from disclosed authored cases or tune against known labels. These figures are diagnostic only, not independent book acceptance.
+- Exact-head workflows remain 14/14 and jobs 29/29 success; Standard CI 931 passed/1 skipped/3 warnings, review protocol 63 passed. Retrieval 10k rerun passed; original EBADF failure preserved. Master 508040e unchanged. PR #18 remains draft because owner-approved sources/rights, actual two independent blind reviews, private local execution and original quality gates are outstanding.
+
 ## M05b exact-head CI recovered; owner evidence and source-rights gate remain — 2026-12-11
 
 - Live master remains 508040e774c275a0ec19a78b1c473f50070d685c. PR #18 exact head 13af2fda4fd5a6cc563221f28268ed7bd5afcbe2, technically mergeable but draft. Latest exact-head runs: 14/14 workflows success after targeted rerun of only failed 10k Retrieval job; Standard CI Python 3.12 931 passed/1 skipped/3 warnings; review protocol 63 passed; semantic 45 passed. Hierarchy 24/24 and overview 12/12, but original compression comparison still false and independent_holdout_verified=false. All 10k/50k/100k Retrieval runs pass on attempt 2; Transaction A/B all scales pass. No runtime/default/timeout/transport/quality-gate changes.
