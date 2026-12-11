@@ -53,3 +53,28 @@ def test_collection_count_limit():
     raw = b"".join(line("mixed_" + f"{n:032x}") for n in range(17))
     with pytest.raises(ValueError, match="collections"):
         summarize(BytesIO(raw))
+
+
+def test_retrieval_family_explicit_isolation_and_default_parity():
+    retrieval = "load_test_" + "c" * 32
+    raw = line() + line(retrieval, 200, "0.045") + line(retrieval, 503, "5.1")
+    assert summarize(BytesIO(raw)) == summarize(BytesIO(line()), family="mixed")
+    result = summarize(BytesIO(raw), family="retrieval")
+    assert len(result["groups"]) == 1
+    group = result["groups"][0]
+    assert group["collection"] == retrieval
+    assert group["query_count"] == 2 and group["http_status_counts"] == {"200": 1, "503": 1}
+    assert group["max_seconds"] == 5.1 and group["slow_query_count"] == 1
+    assert A not in json.dumps(result)
+    assert not result["client_correlation_verified"] and not result["production_approved"]
+
+
+@pytest.mark.parametrize("raw", [line(), line("load_test_private"), line("load_test_" + "c"*32, seconds="nan")])
+def test_retrieval_missing_or_malformed_fails_closed(raw):
+    with pytest.raises(ValueError):
+        summarize(BytesIO(raw), family="retrieval")
+
+
+def test_invalid_collection_family_rejected():
+    with pytest.raises(ValueError, match="family"):
+        summarize(BytesIO(line()), family="anything")

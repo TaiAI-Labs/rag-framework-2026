@@ -1,5 +1,18 @@
 # Repository Consolidation & Modular Integration 1.0 — 2026-12-09
 
+## M05b reconciliation onto verified master — 2026-12-11
+
+- PR 22 merged as bcbf047; post-merge CI and Security both pass. Preserve previous M05b head and all master diagnostic changes. Fresh exact-head checks required; prior fourteen successes are historical only.
+- Original compression gate and independent source rights, human review and compute evidence remain blocking. No ranking, default or threshold change. Keep draft; no production approval.
+
+## Issue #21 — targeted 10k diagnostic candidate; M05b hold — 2026-12-11
+
+- Verified live #18 13af2fd, all 14 latest workflow attempts successful, retry 48708795986 job 149735908189; initial 13/14 retained. CI 931/1 skipped, protocol 63, semantic 45; original compression aggregate false and independent_holdout_verified=false. Retry evidence and owner checklist already consolidated on planning/m05b-source-verification at 1f50bcf2eb4f59f6ccae6dc3972027dfa34194bb; no duplicate #18 rerun. Issue #20 closed as duplicate; #21 and #15 remain open.
+- Historical Issue #2 comment records no_keepalive EBADF in 47119110260 on 2026-12-04; this is a separate observed incident, not causal proof. Static review at 508040e: ThreadPoolExecutor joins before worker_lifecycle cleanup; store.close releases only owned client; no cleanup error in initial ledger. No demonstrated application close race. Need bounded observation, not a speculative runtime fix.
+- Independent diagnostic candidate: exact 10k retrieval command under both existing isolated transport modes, original pinned Qdrant, unchanged gates/workload and exit code. Shared bounded server log parser adds explicit retrieval family; mixed default unchanged. New tests for family isolation/malformed records. Dedicated 10k workflow, existing 100k workflow also triggers due shared parser regression coverage. Require fresh exact-head CI/security/applicable diagnostics and inspect artifacts before merge. No claims of root cause, transport superiority or production acceptance. No retries, runtime/default changes or quality waivers.
+- M05b remains draft on Issue #9 and original compression gate; M06b dependency/M07–M09 quality gates unchanged, M10 deferred. Preserve all historical audits separately and master 508040e until verified. This candidate is diagnostic only, independent of M05b.
+
+
 ## M05b exact-head regression accepted; compression metric audit — 2026-12-11
 
 - Preferred PR #18 exact 74de88fcddd92a6308f290f21e324a3975b6ee32 against 508040e: all 14 workflows completed successfully. Standard CI 48588527127 Python 3.12 job 149301639843: 928 passed, one skipped, three warnings. Review protocol 48588527050: 60 passed; semantic 48588527073: 45 passed, hierarchy 24/24, overview 12/12. Aggregate compression false, known RRF false, partition diagnostic true, independent_holdout_verified=false. Original gate and owner-independent evidence remain mandatory. 100k transaction run 48588527046 job 149301640233 passed, empty failures, read p95 4417.332->3006.821 ms, refresh ratio 0.428586. No new timeout evidence; Issue #15 remains open.
