@@ -205,3 +205,68 @@ def test_cli_compare_partition_flag_and_invalid_labels_before_model(tmp_path, mo
     with pytest.raises(ValueError, match="Distinct"):
         main(args)
     assert calls == ["init"]
+
+
+def test_capacity_preserves_quarantine_and_matches_preflight():
+    chapters = source()
+    labels = reviews(chapters)
+    pre = preflight_compression_reviews(chapters, WORK, labels)
+    result = compare_reviewed_compression(chapters, WORK, labels, scorer, counter,
+                                          include_partition=True)
+    capacity = pre["selection_capacity"]
+    assert capacity == result["selection_capacity"]
+    assert capacity == {"selected_cap": 3, "global_important_hit_upper_bound": 2,
+                        "partition_important_hit_upper_bound": 2,
+                        "global_recall_upper_bound": 2/3,
+                        "partition_recall_upper_bound": 2/3,
+                        "ignores_output_token_budget": True}
+    assert not result["production_approved"]
+
+
+def test_capacity_accounts_for_duplicate_representative_and_partition_caps():
+    chapters = [BookChapter("a", "Sách", "Kho giữ khô. Kho giữ khô. Trời xanh. "
+                            "Sách cần thoáng. Bàn xanh.")]
+    labels = reviews(chapters)
+    for record in labels:
+        record["labels"] = {f"C1.S{i}": "important" if i in (2, 4, 5) else "other"
+                            for i in range(1, 6)}
+    pre = preflight_compression_reviews(chapters, WORK, labels)
+    result = compare_reviewed_compression(chapters, WORK, labels, scorer, counter,
+                                          include_partition=True)
+    capacity = pre["selection_capacity"]
+    assert capacity == result["selection_capacity"]
+    assert capacity["selected_cap"] == 3
+    assert capacity["global_important_hit_upper_bound"] == 3
+    assert capacity["partition_important_hit_upper_bound"] == 1
+    assert capacity["global_recall_upper_bound"] == 1
+    assert capacity["partition_recall_upper_bound"] == 1/3
+    for mode, row in result["methods"].items():
+        bound = capacity["partition_important_hit_upper_bound" if mode.endswith("partition")
+                         else "global_important_hit_upper_bound"]
+        assert row["important_hits"] <= bound
+
+
+def test_capacity_multiwindow_and_conservative_precision():
+    chapters = [BookChapter("a", "Sách", " ".join(f"Sách số {i}." for i in range(20)))]
+    labels = reviews(chapters)
+    for record in labels:
+        record["labels"]["C1.S2"] = "uncertain"
+    pre = preflight_compression_reviews(chapters, WORK, labels)
+    result = compare_reviewed_compression(chapters, WORK, labels, scorer, counter,
+                                          include_partition=True)
+    capacity = pre["selection_capacity"]
+    assert capacity == result["selection_capacity"]
+    assert capacity["selected_cap"] == 6
+    assert capacity["global_important_hit_upper_bound"] == 5
+    assert capacity["partition_important_hit_upper_bound"] == 5
+    assert capacity["global_recall_upper_bound"] == 0.5
+    assert capacity["partition_recall_upper_bound"] == 0.5
+    for row in result["methods"].values():
+        precision = row["important_hits"] / row["selected"]
+        recall = row["recall"]
+        assert row["precision_conservative"] == precision
+        assert row["f1_conservative"] == (2*precision*recall/(precision+recall)
+                                          if precision+recall else 0)
+        if row["precision_resolved"] is not None:
+            assert precision <= row["precision_resolved"]
+    assert any(row["unresolved_selected"] for row in result["methods"].values())

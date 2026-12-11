@@ -86,6 +86,36 @@ def _plan(bundle, pair_budget):
     return windows, blocked, total
 
 
+def _selection_capacity(windows, important):
+    """Optimistic hit ceilings under safe-source, uniqueness and count caps.
+
+    Global methods may choose any occurrence in a duplicate group. Partition
+    methods use the first safe occurrence, then one per equal-count partition.
+    Neither ceiling accounts for rendered token budgets or actual ranking.
+    This is post-label diagnostic accounting only, never a selector input.
+    """
+    selected_cap = global_hits = partition_hits = 0
+    for _, rows, _, _, safe_ids, spans in windows:
+        groups = {}
+        for i in safe_ids:
+            groups.setdefault(spans[i-1].text.strip(), []).append(rows[i-1]["id"])
+        n = len(groups)
+        cap = min(SELECTION_CAP, n)
+        selected_cap += cap
+        global_hits += min(cap, sum(any(key in important for key in group)
+                                    for group in groups.values()))
+        first = [group[0] for group in groups.values()]
+        for part in range(cap):
+            partition_hits += int(any(key in important for key in
+                                      first[part*n//cap:(part+1)*n//cap]))
+    return {"selected_cap": selected_cap,
+            "global_important_hit_upper_bound": global_hits,
+            "partition_important_hit_upper_bound": partition_hits,
+            "global_recall_upper_bound": global_hits / len(important),
+            "partition_recall_upper_bound": partition_hits / len(important),
+            "ignores_output_token_budget": True}
+
+
 def preflight_compression_reviews(chapters, work, reviews):
     """Verify completed labels and bounded source plan before model loading."""
     bundle = prepare_compression_review(chapters, work)
@@ -95,6 +125,7 @@ def preflight_compression_reviews(chapters, work, reviews):
             "bundle_digest": bundle["digest"],
             "review_digest": _digest({"bundle_digest": bundle["digest"], "reviews": reviews}),
             "window_count": len(windows), "planned_pairs": pairs,
+            "selection_capacity": _selection_capacity(windows, important),
             "agreed_important": len(important), "agreed_other": len(other),
             "unresolved": len(unresolved),
             "resolved_fraction": (len(important) + len(other)) /
@@ -162,10 +193,15 @@ def compare_reviewed_compression(chapters, work, reviews, scorer, count_units,
 
     def metrics(keys):
         hits, misses = len(keys & important), len(keys & other)
+        precision = hits / len(keys) if keys else 0.0
+        recall = hits / len(important)
         return {"selected": len(keys), "important_hits": hits, "other_hits": misses,
                 "unresolved_selected": len(keys & unresolved),
-                "recall": hits/len(important),
+                "recall": recall,
                 "precision_resolved": hits/(hits+misses) if hits+misses else None,
+                "precision_conservative": precision,
+                "f1_conservative": (2 * precision * recall / (precision + recall)
+                                    if precision + recall else 0.0),
                 "selected_ids": sorted(keys), "missed_important_ids": sorted(important-keys)}
 
     return {"schema": "book-compression-review-metrics-v1",
@@ -173,6 +209,7 @@ def compare_reviewed_compression(chapters, work, reviews, scorer, count_units,
             "review_digest": _digest({"bundle_digest": bundle["digest"], "reviews": reviews}),
             "work_id": work["work_id"], "window_count": len(windows),
             "scored_pairs": engine.pairs, "input_tokens": engine.tokens,
+            "selection_capacity": _selection_capacity(windows, important),
             "agreed_important": len(important), "agreed_other": len(other),
             "unresolved": len(unresolved), "quarantined_ids": sorted(blocked),
             "quarantined_important_ids": sorted(blocked & important),

@@ -53,3 +53,10 @@ python -m scripts.book_real_suite compression-export --input source.json --plan 
 ```
 
 Repeat export per work, use exactly matching work.json for compression validate/compare above. Export preflights every work and both full submissions; it preserves reviewer declarations and label values (including disagreement), binds the distinct compression digest and never generates labels or predictions. Outputs remain private. This removes duplicate annotation work, not the requirement for two actual independent readers. The owner must verify rights, source freeze chronology and independence. Original separate-template route remains supported; unchanged hierarchy and compression gates still apply. No real private input in GitHub Actions; local model execution remains required for private compression comparison.
+
+
+## Compression capacity and conservative metrics (diagnostic only)
+
+After both independent submissions are complete, the existing private validate and compare commands also report `selection_capacity`. Its global upper bound counts at most one important sentence per safe unique-text group and at most three groups per window. The partition upper bound uses first safe occurrences and one choice per equal-count partition. Recall divides by all agreed important sentences, including quarantined and unreachable occurrences. Both upper bounds ignore rendered token caps and actual ranking; they are optimistic, not achievable-score promises. If a ceiling is low, report the limitation; do not select new excerpts, alter labels, remove quarantine, increase caps or lower the acceptance threshold after observing it. Keep frozen sources and both original submissions.
+
+Comparison adds precision_conservative (important hits / all selected, including unresolved) and f1_conservative alongside unchanged resolved precision and recall. These fields help interpret disagreement and the selection-budget bottleneck, not certify a real-book or compression pass. The existing hierarchy rubric and original authored compression gate remain unchanged; no additional inference, ranking change or automatic promotion.
