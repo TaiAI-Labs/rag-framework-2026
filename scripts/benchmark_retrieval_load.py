@@ -249,6 +249,17 @@ def worker(mode, size):
         return report
 
 
+def _recall_hits(recall, queries):
+    """Reject impossible counts rather than silently comparing malformed metrics."""
+    if type(recall) not in (int, float) or not 0 <= recall <= 1:
+        raise ValueError("Invalid recall")
+    hits = recall * queries
+    rounded = round(hits)
+    if abs(hits - rounded) > 1e-9:
+        raise ValueError("Recall does not represent an integer hit count")
+    return rounded
+
+
 def evaluate_reports(reports, size):
     """Retain the failed original comparison and require repaired candidates.
 
@@ -258,16 +269,34 @@ def evaluate_reports(reports, size):
     remain explicit in the report; they are not repaired by relabeling them.
     """
     original_failures, failures = [], []
+    if type(size) is not int or size not in (10000, 50000, 100000):
+        raise ValueError("Invalid corpus size")
+    if not isinstance(reports, dict) or set(reports) != set(MODES):
+        raise ValueError("Incomplete or unexpected mode coverage")
     for mode in MODES:
-        rows = reports[mode]["levels"]
+        report = reports[mode]
+        if (report.get("mode") != mode or type(report.get("documents")) is not int
+                or report["documents"] != size):
+            raise ValueError("Mismatched worker report identity")
+        rows = report["levels"]
         if [r["workers"] for r in rows] != list(LEVELS):
             raise ValueError("Incomplete load levels")
         for row in rows:
-            if row["queries"] != 80 or set(row["by_route"]) != set(ROUTES):
+            if (type(row["workers"]) is not int or type(row["queries"]) is not int
+                    or row["queries"] != 80 or set(row["by_route"]) != set(ROUTES)):
                 raise ValueError("Incomplete query coverage")
-            if any(r["queries"] != 20 for r in row["by_route"].values()):
+            if any(type(r["queries"]) is not int or r["queries"] != 20
+                   for r in row["by_route"].values()):
                 raise ValueError("Incomplete route coverage")
-            if row["invalid_results"]:
+            overall_hits = _recall_hits(row["target_recall_at_5"], row["queries"])
+            route_hits = sum(_recall_hits(r["target_recall_at_5"], r["queries"])
+                             for r in row["by_route"].values())
+            if overall_hits != route_hits:
+                raise ValueError("Inconsistent aggregate recall")
+            invalid = row["invalid_results"]
+            if type(invalid) is not int or not 0 <= invalid <= row["queries"]:
+                raise ValueError("Invalid result count")
+            if invalid:
                 failures.append({"mode": mode, "workers": row["workers"], "reason": "invalid results"})
     for a, b, c, d in zip(*(reports[mode]["levels"] for mode in MODES)):
         worker_count = a["workers"]

@@ -11,7 +11,7 @@ def make_reports():
     reports = {}
     for mode in MODES:
         recall = 0.5 if not mode.endswith("_guarded") else 0.95
-        reports[mode] = {"levels": [
+        reports[mode] = {"mode": mode, "documents": 100000, "levels": [
             {"workers": n, "queries": 80, "invalid_results": 0,
              "target_recall_at_5": recall,
              "by_route": {route: {"queries": 20, "target_recall_at_5": recall} for route in ROUTES}}
@@ -25,9 +25,12 @@ def test_original_failure_remains_visible_and_guarded_has_strict_gate():
     assert not result["original_comparison_passed"] and result["passed"]
     bad = deepcopy(reports)
     bad["combined_guarded"]["levels"][0]["by_route"]["short"]["target_recall_at_5"] = 0.75
+    bad["combined_guarded"]["levels"][0]["target_recall_at_5"] = 0.9
     assert not evaluate_reports(bad, 100000)["passed"]
     bad = deepcopy(reports)
-    bad["legacy_guarded"]["levels"][0]["target_recall_at_5"] = 0.79
+    bad["legacy_guarded"]["levels"][0]["target_recall_at_5"] = 0.7875
+    for route, recall in zip(ROUTES, (0.75, 0.8, 0.8, 0.8)):
+        bad["legacy_guarded"]["levels"][0]["by_route"][route]["target_recall_at_5"] = recall
     assert not evaluate_reports(bad, 100000)["passed"]
     bad = deepcopy(reports)
     bad["legacy"]["levels"][0]["invalid_results"] = 1
@@ -124,3 +127,57 @@ def test_partial_measurement_cannot_be_relabelled_as_completed(capsys):
                                "levels": [{"workers": 1}]}
     with pytest.raises(ValueError, match="coverage"):
         parse_worker_failure(capsys.readouterr().err, "combined_guarded", 10000, 1)
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), -0.1, 1.1, True, "0.5", 0.501])
+def test_invalid_unguarded_recall_cannot_hide_original_failure(value):
+    reports = make_reports()
+    reports["legacy"]["levels"][0]["target_recall_at_5"] = value
+    with pytest.raises(ValueError, match="[Rr]ecall|Invalid recall"):
+        evaluate_reports(reports, 100000)
+
+
+def test_aggregate_recall_must_match_route_hit_counts():
+    reports = make_reports()
+    reports["combined"]["levels"][0]["by_route"]["short"]["target_recall_at_5"] = 0.6
+    with pytest.raises(ValueError, match="Inconsistent aggregate recall"):
+        evaluate_reports(reports, 100000)
+
+
+@pytest.mark.parametrize("value", [-1, 81, False, 0.0])
+def test_invalid_result_count_must_be_bounded_integer(value):
+    reports = make_reports()
+    reports["legacy"]["levels"][0]["invalid_results"] = value
+    with pytest.raises(ValueError, match="Invalid result count"):
+        evaluate_reports(reports, 100000)
+
+
+@pytest.mark.parametrize("field,value", [("mode", "combined"), ("documents", 50000)])
+def test_report_identity_must_match_expected_mode_and_size(field, value):
+    reports = make_reports()
+    reports["legacy"][field] = value
+    with pytest.raises(ValueError, match="Mismatched worker report identity"):
+        evaluate_reports(reports, 100000)
+
+
+@pytest.mark.parametrize("extra", [True, False])
+def test_mode_coverage_must_be_exact(extra):
+    reports = make_reports()
+    if extra:
+        reports["unexpected"] = reports["legacy"]
+    else:
+        del reports["legacy"]
+    with pytest.raises(ValueError, match="mode coverage"):
+        evaluate_reports(reports, 100000)
+
+
+def test_valid_original_and_guarded_comparisons_keep_existing_thresholds():
+    reports = make_reports()
+    for mode in MODES:
+        for row in reports[mode]["levels"]:
+            recall = 0.8 if mode.startswith("legacy") or mode.endswith("_guarded") else 0.75
+            row["target_recall_at_5"] = recall
+            for route in ROUTES:
+                row["by_route"][route]["target_recall_at_5"] = recall
+    result = evaluate_reports(reports, 100000)
+    assert result["original_comparison_passed"] and result["passed"]
