@@ -1,5 +1,12 @@
 # Master Plan — 2026-12-09
 
+## M05b and stacked prototype synchronized after PR 23 master acceptance — 2026-12-11
+
+- Live master 943b004 verified; both postmerge push CI 48785176971 and Security 48785176851 completed successfully. PR 23 remains merged. Previous exact-head PR 18 had 14/14 successful workflows; PR 24 had three of four workflows pass (historical scanner finding). These are prior-head results, not fresh acceptance.
+- Reconciled draft PR 18 by non-force, expected-head ref update from 3884812 to 95075538b6c12593a837934f2166174c99c3815a with accepted master as second parent. Overlay only the three changed master paths (.gitleaksignore, scripts/benchmark_retrieval_load.py, tests/test_retrieval_load_gate.py); full recursive tree verification found all 414 expected blob paths, modes and hashes matched and no conflicts. Live compare: seven ahead, zero behind master, 79 changed paths.
+- Reconciled stacked draft PR 24 from ef7e914 to 520eea6add6bc9ac17483eb86d0655704bf2a76b with new PR 18 as second parent. Same three-path overlay; all 416 expected blob paths, modes and hashes matched. Live compare against PR 18: two ahead, zero behind; only two synthetic prototype files differ. Both PRs technically mergeable but remain draft; no prototype integration or master merge.
+- New PR 18 exact-head checks automatically triggered, 10 running and four queued at first inspection. PR 24 exact-head checks not yet listed at first inspection; verify actual triggers and exact head before acceptance. No manual duplicate dispatch. Keep original compression failure and independent book-review requirements; owner source rights, real blind reviewers and compliant compute still unresolved. No actual public-data adapter, consent or disclosure approval. No new ranking, runtime, thresholds or transport changes. M06b dependent; M07-M09 quality blocked; M10 deferred. Issues 15 and 21 stay open; no production approval.
+
 ## PR #23 exact-head acceptance and squash integration — 2026-12-11 19:44 ICT
 
 - Accepted PR 23 head 7b5c8ea: all six workflows and all nineteen jobs successful; CI Python 3.12 683 passed, one skipped, three warnings. Historical and current Gitleaks both zero findings; all security jobs pass. No inline review threads. Three changed paths only: benchmark validator, tests and exact historical scanner locator.
