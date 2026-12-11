@@ -1,5 +1,12 @@
 # Repository Consolidation & Modular Integration 1.0 — 2026-12-09
 
+## M05b latest exact-head recovery and rights screening — 2026-12-11
+
+- Exact head 13af2fd on master 508040e: 14/14 latest workflows pass after targeted 10k retrieval rerun; CI 931 passed/1 skipped/3 warnings, review protocol 63 passed, semantic 45 passed. Original compression quality comparison remains failed; no independent holdout.
+- 10k original failure artifact 16483704100 preserved; targeted successful rerun artifact 16486462932 verified. 1280 queries across four modes/four concurrency levels, zero invalid, original comparison passed; guarded recall 100% across all levels. Same-head recovery does not prove EBADF root cause; Issue #21 open, Issue #15 distinct/open. No transport/default/timeout changes.
+- Preliminary legal screening documented in docs/m05-real-book-source-plan.md and Issue #9: Vietnam ordinary literary copyright term life +50; likely underlying works' economic-rights terms ended for authors deceased 1953/1958, subject to exact authorship and no special category. Exact Wikisource page tags, edition and transcription/editorial rights not verified. Retain attribution and moral rights; owner must approve and freeze source privately.
+- Keep PR #18 draft. Two actual independent blind readers, private local evaluation, unchanged quality gates and source/rights approval remain outstanding. No M05b merge, M06b bypass or production approval.
+
 ## M05b exact-head technical recovery; EBADF evidence retained — 2026-12-11
 
 - PR #18 exact 13af2fda4fd5a6cc563221f28268ed7bd5afcbe2, master 508040e. Retrieval run 48708795986 attempt 2 completed success; retry 10k job 149735908189. All 14 workflows now successful at latest attempts (initial 13/14; original failure remains explicit). CI 931 passed/1 skipped/3 warnings, protocol 63 passed; old quality gate still false, no independent holdout. Transaction 100k passed, read p95 4402.70->3365.96 ms, refresh ratio .511763.

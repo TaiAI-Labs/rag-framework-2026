@@ -45,3 +45,15 @@ Use PR #18 exact c8d87ffeb92a9b930e92c106d16ca383afe6a295 as the preferred next 
 6. Check the unchanged gates and record only appropriate sanitized aggregate results plus owner verification in Issue #9. Do not post source text, reviewer identities or labels. The known original RRF failure remains separate. No merge until all mandatory gates are satisfied and fresh exact-head checks pass.
 
 Owner response needed (not yet received): confirmed source editions and rights basis; two actual independent reviewers arranged; approved private execution environment. A statement of intent alone does not count as completed review or rights proof.
+
+
+## Preliminary rights screen — not owner approval or legal opinion (2026-12-11)
+
+The proposed pilot has three distinct works and six fixed Wikisource revisions (two historical chapters from *Việt Nam sử lược* by Trần Trọng Kim, two chapters each from *Cha con nghĩa nặng* and *Người thất chí* by Hồ Biểu Chánh). A preliminary public-source screen supports the underlying works as plausible public-domain candidates in Vietnam:
+
+- Vietnam's consolidated IP Law Article 27(b)-(c): ordinary literary works are protected for the author's life plus 50 years; the term expires at 24:00 on December 31 of the expiry year. Official consolidated text: https://congbao.chinhphu.vn/tai-ve-van-ban-so-11-vbhn-vpqh-38786-43592#page=23 .
+- Trần Trọng Kim (1883–1953), Vietnam National Museum of History: https://baotanglichsu.vn/VI/Articles/3097/19449/su-thanh-lap-chinh-phu-tran-trong-kim-1945.html . If the ordinary literary-work rule applies and there is no co-author/special category, economic-rights term ended 31 Dec 2003.
+- Hồ Biểu Chánh (1885–1958), VnExpress (2024) and a Ho Chi Minh City university journal: https://vnexpress.net/ho-bieu-chanh-van-tai-dau-the-ky-20-4745123.html ; https://scholar.dlu.edu.vn/thuvienso/bitstream/DLU123456789/150586/1/CVv495S12021064.pdf . Under the same conditions, term ended 31 Dec 2008.
+- Wikisource Vietnamese policy requires public-domain or compatible free-licensed source content and page-level source/license indication; member contributions default to CC BY-SA/GFDL absent another notice: https://vi.wikisource.org/wiki/Wikisource:Quy_định_bản_quyền .
+
+This does not establish rights in the exact page revision, a later edition, scan, transcription, editorial additions or a derivative contribution. The six oldid pages could not be independently inspected in this audit. No source text was downloaded, frozen, or submitted to a model. Moral rights remain relevant: preserve attribution and do not distort the work. Confirm applicable rights in every jurisdiction of intended use. Owner must approve exact editions/revisions and source boundaries before freeze and blind review. This is a screening note, not legal advice or final clearance.
