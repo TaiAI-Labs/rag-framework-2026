@@ -154,16 +154,34 @@ def parse_worker_failure(stderr, mode, size, returncode):
     return result
 
 
-def worker(mode, size):
+def worker(mode, size, *, resource_arm=None):
     require_ci()
     os.environ["RAG_DISABLE_DOTENV"] = "1"
     combined = mode.startswith("combined")
     guarded = mode.endswith("_guarded")
-    os.environ["RAG_BM25_ENGINE"] = "compact" if combined else "legacy"
-    os.environ["RAG_ADAPTIVE_HYBRID"] = "on" if combined else "off"
+    engine = "compact" if combined else "legacy"
+    adaptive, document_cache = combined, combined
+    phases = []
+    if resource_arm is not None:
+        from scripts.retrieval_resource_profile import configuration, snapshot
+        if size != 100000 or mode != "legacy_guarded":
+            raise ValueError("Resource profile requires the fixed guarded 100k workload")
+        settings = configuration(resource_arm)
+        engine = settings["bm25_engine"]
+        adaptive = settings["adaptive"]
+        document_cache = settings["document_cache"]
+        guarded = True
+
+    def measure(phase):
+        if resource_arm is not None:
+            phases.append(snapshot(phase))
+
+    measure("start")
+    os.environ["RAG_BM25_ENGINE"] = engine
+    os.environ["RAG_ADAPTIVE_HYBRID"] = "on" if adaptive else "off"
     os.environ["RAG_LEXICAL_COVERAGE"] = "on" if guarded else "off"
     inner = HashEmbeddings(dim=64)
-    wrapped = DocumentCachedEmbeddings(inner) if combined else QueryCachedEmbeddings(inner)
+    wrapped = DocumentCachedEmbeddings(inner) if document_cache else QueryCachedEmbeddings(inner)
     manager = SimpleNamespace(embeddings=wrapped, embed_query=wrapped.embed_query,
                               embed_documents=wrapped.embed_documents)
     name = "load_test_" + uuid.uuid4().hex
@@ -196,6 +214,7 @@ def worker(mode, size):
         raise RuntimeError("Missing synthetic route coverage")
     client = store.store.client
     with worker_lifecycle(store, client, name) as lifecycle:
+        measure("corpus_ready")
         start = time.perf_counter()
         for offset in range(0, size, 512):
             batch = docs[offset:offset+512]
@@ -204,10 +223,12 @@ def worker(mode, size):
         if client.count(name, exact=True).count != size:
             raise RuntimeError("Incomplete synthetic corpus")
         ingest_seconds = time.perf_counter() - start
+        measure("ingested")
         lifecycle["phase"] = "lexical_build"
         start = time.perf_counter()
         retriever = RetrieverManager(store, embeddings=manager, documents=docs, use_hybrid=True)
         build_seconds = time.perf_counter() - start
+        measure("lexical_built")
         from src.core.lexical_coverage import protected_lexical_document
 
         # Diagnose the unchanged workload outside timed measurements.
@@ -220,7 +241,7 @@ def worker(mode, size):
                   for group in range(100)}
         for question, target, group in cases:
             plan = plan_hybrid(question, 5)
-            depth = plan.candidate_k if combined else 10
+            depth = plan.candidate_k if adaptive else 10
             row = diagnostics[plan.route]
             row["queries"] += 1
             scores = retriever._bm25_scores(question)
@@ -234,17 +255,22 @@ def worker(mode, size):
             dense = store.similarity_search_with_score(question, k=depth, filter={"group": group})
             row["dense_candidate_hits"] += int(any(doc.metadata["source"] == target for doc, _ in dense))
             retriever.hybrid_search(question, k=5, filter={"group": group})
+        measure("warmed")
         levels = []
         for n in LEVELS:
             lifecycle["phase"] = f"query_level_{n}"
             levels.append(run_level(retriever, cases, n))
+            measure(f"query_{n}")
         lifecycle["phase"] = "report_assembly"
         report = {"mode": mode, "documents": size, "route_counts": routes,
                 "embedding": "synthetic_hash_64d", "ingest_seconds": ingest_seconds,
                 "lexical_build_seconds": build_seconds, "levels": levels,
                 "channel_diagnostics": diagnostics,
                 "peak_client_rss_bytes": peak_rss(),
-                "document_cache": wrapped.document_cache_stats() if combined else None}
+                "document_cache": wrapped.document_cache_stats() if document_cache else None}
+        if resource_arm is not None:
+            report.update(resource_arm=resource_arm, resource_configuration=settings,
+                          resource_phases=phases)
         lifecycle["report"] = report
         return report
 
@@ -322,12 +348,16 @@ def main():
     parser.add_argument("--documents", type=int, choices=(10000, 50000, 100000), required=True)
     parser.add_argument("--out", type=Path)
     parser.add_argument("--worker", choices=MODES)
+    from scripts.retrieval_resource_profile import ARMS
+    parser.add_argument("--resource-arm", choices=tuple(ARMS))
     args = parser.parse_args()
     require_ci()
+    if args.resource_arm is not None and args.worker != "legacy_guarded":
+        parser.error("--resource-arm requires --worker legacy_guarded")
     if args.worker:
         # Application logging goes to stderr; only structured report on stdout.
         with benchmark_transport():
-            print(json.dumps(worker(args.worker, args.documents)))
+            print(json.dumps(worker(args.worker, args.documents, resource_arm=args.resource_arm)))
         return 0
     if not args.out:
         parser.error("--out required")
