@@ -128,6 +128,9 @@ def main():
             rows.append(row)
             print(engine, size, row["peak_client_rss_bytes"], flush=True)
             validate(row, engine, size)
+            if size == 100000:
+                from scripts.packed_latency import validate_profile
+                validate_profile(row["latency"])
         result["comparison"] = compare(rows, size)
         result["passed"] = True
         print(json.dumps(result["comparison"], allow_nan=False))

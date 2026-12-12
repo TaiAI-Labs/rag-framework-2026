@@ -276,6 +276,10 @@ def worker(mode, size, *, resource_arm=None, paired_engine=None):
         if paired_engine is not None:
             from scripts.packed_server_probe import probe
             report.update(resource_phases=phases, engine=retriever._bm25_engine)
+            if size == 100000:
+                from scripts.packed_latency import profile
+                lifecycle["phase"] = "20_worker_attribution"
+                report["latency"] = profile(retriever, cases, client, run_level)
             lifecycle["phase"] = "paired_parity_and_refresh"
             report["probe"] = probe(retriever, cases, docs, store, manager, client, name)
         lifecycle["report"] = report

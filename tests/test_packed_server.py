@@ -1,10 +1,12 @@
 """Synthetic paired evidence integrity and refresh checks, without server access."""
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 from langchain_core.documents import Document
 
 from scripts.benchmark_packed_server import MIB, ORDERS, compare
+from scripts.packed_latency import PHASES as TIMING_PHASES, instrument, profile, summarize, validate_profile
 from scripts.benchmark_retrieval_load import LEVELS, ROUTES, require_ci
 from scripts.packed_server_probe import probe
 from scripts.retrieval_resource_profile import PHASES
@@ -89,3 +91,74 @@ def test_probe_matches_both_generations(monkeypatch):
         data = probe(old, cases, docs, store, None, client, "synthetic")
         scores.append((data["before"], data["after"]))
     assert scores[0] == scores[1] and scores[0][0] != scores[0][1]
+
+
+def test_interpolate_same_requests_for_all_components():
+    data = [{"total": i, "first": i if i % 2 else 0, "second": 0 if i % 2 else i}
+            for i in range(80)]
+    parts = summarize(list(reversed(data)))["at_total_p95_ms"]
+    assert parts == pytest.approx({"total": 75.05, "first": 71.25, "second": 3.8})
+    with pytest.raises(ValueError):
+        summarize(data[:-1])
+
+
+def test_latency_per_thread_and_restoration():
+    from concurrent.futures import ThreadPoolExecutor
+    from time import sleep
+
+    def request(i):
+        sleep(0.001)
+        return SimpleNamespace(time=i/100000)
+
+    api = SimpleNamespace(query_points=request)
+    client = SimpleNamespace(http=SimpleNamespace(search_api=api))
+    store = SimpleNamespace(similarity_search_with_score=lambda i: api.query_points(i))
+    retriever = SimpleNamespace(vector_store=store, _bm25_scores=lambda i: i)
+
+    def search(i):
+        return store.similarity_search_with_score(retriever._bm25_scores(i))
+
+    retriever.hybrid_search = search
+
+    def run_level(r, cases, workers):
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            assert [v.time for v in pool.map(r.hybrid_search, cases)] == [i/100000 for i in cases]
+        return reports()[0]["levels"][-1]
+
+    rounds = profile(retriever, range(80), client, run_level)
+    validate_profile(rounds)
+    assert api.query_points is request and retriever.hybrid_search is search
+    for item in rounds:
+        means = item["timing"]["mean_ms"]
+        assert means["server"] == pytest.approx(0.395)
+        assert sum(means[k] for k in TIMING_PHASES) == pytest.approx(means["total"])
+    with pytest.raises(ValueError):
+        validate_profile(rounds[:-1])
+    rounds[1]["timing"]["at_total_p95_ms"]["rest"] += 1
+    with pytest.raises(ValueError):
+        validate_profile(rounds)
+
+
+@pytest.mark.parametrize("seconds", [-1, float("nan"), None, True])
+def test_latency_rejects_invalid_server_time_and_unpatches(seconds):
+    def request():
+        return SimpleNamespace(time=seconds)
+
+    api = SimpleNamespace(query_points=request)
+    client = SimpleNamespace(http=SimpleNamespace(search_api=api))
+    store = SimpleNamespace(similarity_search_with_score=lambda: api.query_points())
+    r = SimpleNamespace(vector_store=store, _bm25_scores=lambda: 1)
+    r.hybrid_search = lambda: r._bm25_scores() and store.similarity_search_with_score()
+    with pytest.raises(ValueError, match="response time"), instrument(r, client):
+        r.hybrid_search()
+    assert api.query_points is request
+
+
+def test_missing_rest_call_rejected():
+    api = SimpleNamespace(query_points=lambda: None)
+    store = SimpleNamespace(similarity_search_with_score=lambda: None)
+    r = SimpleNamespace(vector_store=store, _bm25_scores=lambda: 1)
+    r.hybrid_search = lambda: r._bm25_scores() and store.similarity_search_with_score()
+    client = SimpleNamespace(http=SimpleNamespace(search_api=api))
+    with pytest.raises(ValueError, match="call order"), instrument(r, client):
+        r.hybrid_search()
