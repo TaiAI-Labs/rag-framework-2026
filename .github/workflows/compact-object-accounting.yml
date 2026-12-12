@@ -1,0 +1,35 @@
+name: Compact BM25 object accounting
+on:
+  pull_request:
+    paths:
+      - "scripts/benchmark_compact_objects.py"
+      - "tests/test_compact_object_accounting.py"
+      - ".github/workflows/compact-object-accounting.yml"
+permissions:
+  contents: read
+jobs:
+  accounting:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      RAG_LOAD_TEST_ISOLATED: "1"
+      RAG_DISABLE_DOTENV: "1"
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev,api,qdrant,monitoring]"
+      - run: python -m pytest -q tests/test_compact_object_accounting.py
+      - run: python -m scripts.benchmark_compact_objects --out compact-objects.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compact-object-accounting
+          path: compact-objects.json
+          if-no-files-found: warn
