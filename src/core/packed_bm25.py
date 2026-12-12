@@ -1,7 +1,7 @@
-"""Experimental packed BM25; not registered as a runtime engine.
+"""Opt-in packed BM25 with immutable posting buffers per index generation.
 
 Two passes over immutable frequency rows, first-occurrence IDF order,
-contiguous int32 payloads and int64 offsets. No prefix reuse or promotion.
+contiguous int32 payloads and int64 offsets. No prefix reuse.
 """
 import math
 

@@ -1,4 +1,4 @@
-"""Offline 10k packed postings smoke, fresh process per arm, no runtime change."""
+"""Offline 10k packed postings smoke with a fresh process per arm."""
 import argparse
 import hashlib
 import json
@@ -22,7 +22,7 @@ def worker(arm):
     from langchain_core.documents import Document
     from src.core.compact_bm25 import CompactBM25, frequency_corpus
     from src.core.retriever import RetrieverManager
-    from scripts.packed_bm25_prototype import PackedBM25
+    from src.core.packed_bm25 import PackedBM25
 
     start = time.perf_counter()
     samples = [snapshot("imports", start)]

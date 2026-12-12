@@ -19,7 +19,7 @@ def test_strong_positive_unique_leader(scores, k, expected):
     assert (protected_lexical_document(rows, k) is not None) == expected
 
 
-@pytest.mark.parametrize("engine", ["legacy", "postings", "compact"])
+@pytest.mark.parametrize("engine", ["legacy", "postings", "compact", "packed"])
 def test_dense_collision_does_not_discard_strong_lexical_hit(monkeypatch, engine):
     docs = [Document(page_content=f"tài liệu {i}", metadata={"source": str(i), "group": "a"})
             for i in range(8)]

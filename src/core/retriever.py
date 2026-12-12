@@ -178,8 +178,8 @@ class RetrieverManager:
         if self._adaptive_hybrid not in ("on", "off"):
             raise ValueError("RAG_ADAPTIVE_HYBRID must be on or off")
         self._bm25_engine = os.getenv("RAG_BM25_ENGINE", "legacy").strip().lower()
-        if self._bm25_engine not in ("legacy", "postings", "compact", "compact_prefix"):
-            raise ValueError("RAG_BM25_ENGINE must be legacy, postings, compact or compact_prefix")
+        if self._bm25_engine not in ("legacy", "postings", "compact", "compact_prefix", "packed"):
+            raise ValueError("RAG_BM25_ENGINE must be legacy, postings, compact, compact_prefix or packed")
         if use_hybrid and documents:
             self._init_bm25(documents, previous_token_cache, previous_frequency_cache,
                             previous_bm25, previous_bm25_folded)
@@ -233,7 +233,7 @@ class RetrieverManager:
         try:
             from rank_bm25 import BM25Okapi
 
-            if self._bm25_engine in ("compact", "compact_prefix"):
+            if self._bm25_engine in ("compact", "compact_prefix", "packed"):
                 from src.core.compact_bm25 import CompactBM25, PrefixCompactBM25, frequency_corpus
 
                 primary, folded, cache, stats = frequency_corpus(
@@ -243,8 +243,13 @@ class RetrieverManager:
                     bm25 = PrefixCompactBM25.from_frequencies(primary, previous=previous_bm25) if any(primary) else None
                     bm25_folded = PrefixCompactBM25.from_frequencies(folded, previous=previous_bm25_folded) if any(folded) else None
                 else:
-                    bm25 = CompactBM25.from_frequencies(primary) if any(primary) else None
-                    bm25_folded = CompactBM25.from_frequencies(folded) if any(folded) else None
+                    build = CompactBM25.from_frequencies
+                    if self._bm25_engine == "packed":
+                        from src.core.packed_bm25 import PackedBM25
+
+                        build = PackedBM25.from_frequencies
+                    bm25 = build(primary) if any(primary) else None
+                    bm25_folded = build(folded) if any(folded) else None
                 self._bm25_frequency_cache = cache
                 self._bm25_frequency_stats = stats
             elif self._bm25_engine == "postings":

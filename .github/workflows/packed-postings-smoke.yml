@@ -2,7 +2,10 @@ name: Packed postings prototype smoke
 on:
   pull_request:
     paths:
-      - "scripts/packed_bm25_prototype.py"
+      - "src/core/packed_bm25.py"
+      - "src/core/compact_bm25.py"
+      - "src/core/retriever.py"
+      - "tests/test_packed_runtime.py"
       - "scripts/benchmark_packed_postings.py"
       - "tests/test_packed_bm25_prototype.py"
       - ".github/workflows/packed-postings-smoke.yml"
@@ -26,7 +29,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -e ".[dev,api,qdrant,monitoring]"
-      - run: python -m pytest -q tests/test_packed_bm25_prototype.py tests/test_compact_bm25.py tests/test_prefix_compact_bm25.py
+      - run: python -m pytest -q tests/test_packed_bm25_prototype.py tests/test_packed_runtime.py tests/test_compact_bm25.py tests/test_prefix_compact_bm25.py
       - run: python -m scripts.benchmark_packed_postings --out packed-smoke.json
       - uses: actions/upload-artifact@v4
         if: always()

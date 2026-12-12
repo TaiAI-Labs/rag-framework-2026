@@ -4,8 +4,8 @@ import random
 import numpy as np
 import pytest
 
-from scripts.packed_bm25_prototype import PackedBM25
 from src.core.compact_bm25 import CompactBM25
+from src.core.packed_bm25 import PackedBM25
 
 
 @pytest.mark.parametrize("seed", range(8))
@@ -52,6 +52,6 @@ def test_invalid_counts_rejected(count):
 
 
 def test_budget_rejected_before_payload(monkeypatch):
-    monkeypatch.setattr("scripts.packed_bm25_prototype.MAX_BUFFER_BYTES", 1)
+    monkeypatch.setattr("src.core.packed_bm25.MAX_BUFFER_BYTES", 1)
     with pytest.raises(ValueError, match="budget"):
         PackedBM25.from_frequencies([{"x": 1}])

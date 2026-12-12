@@ -95,11 +95,26 @@ RETRIEVAL_K=5
 
 # Features
 ENABLE_HYBRID_SEARCH=true
+RAG_BM25_ENGINE=legacy
 ENABLE_RERANKING=true
 ENABLE_PARENT_CONTEXT=true   # return parent chunks (about 2x context, much better recall)
 ENABLE_DOCUMENT_CARDS=true  # one LLM card per document at ingest, for questions across documents
 ENABLE_GRAPH=false          # knowledge graph + community reports at ingest (GraphRAG, "graph" extra)
 ```
+
+### BM25 engine
+
+`RAG_BM25_ENGINE` accepts `legacy` (default), `postings`, `compact`, `compact_prefix`
+and the experimental `packed` option. Set it before startup. Each knowledge base builds
+its own indexes for accented and folded queries when hybrid search is enabled.
+The packed engine reuses unchanged text frequencies on refresh and rebuilds both
+posting buffers. Existing readers keep their previous buffers.
+
+The packed builder rejects a channel if its estimated payload, offsets, cursor and
+denominator exceed 256 MiB. Python objects, temporary arrays, the other channel and
+previous generations use additional memory. Test on an isolated copy with journaling
+enabled before changing a deployment. To revert, restore the previous setting and
+restart. BM25 indexes are rebuilt from stored chunks at startup.
 
 ### Knowledge bases
 
