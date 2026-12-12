@@ -39,7 +39,7 @@ def require_ci():
         raise RuntimeError("Never run with production credentials")
 
 
-def run_level(retriever, cases, workers):
+def run_level(retriever, cases, workers, *, capture=None):
     def query(case):
         question, target, group = case
         start = time.perf_counter()
@@ -57,7 +57,7 @@ def run_level(retriever, cases, workers):
         elapsed = (time.perf_counter() - start) * 1000
         ids = [d.metadata["source"] for d in docs]
         valid = 0 < len(docs) <= 5 and all(d.metadata["group"] == group for d in docs)
-        return elapsed, target in ids, valid, plan_hybrid(question, 5).route
+        return elapsed, target in ids, valid, plan_hybrid(question, 5).route, ids if capture is not None else None
     # One warmup per query outside measurement; repeat the same workload at each level.
     # The existing query-vector LRU is warm for both engines.
     wall = time.perf_counter()
@@ -65,6 +65,8 @@ def run_level(retriever, cases, workers):
     with ThreadPoolExecutor(max_workers=workers) as executor:
         rows = list(executor.map(query, cases))
     seconds = time.perf_counter() - wall
+    if capture is not None:
+        capture([r[4] for r in rows])
     times = [r[0] for r in rows]
     by_route = {}
     for route in ROUTES:
@@ -150,7 +152,7 @@ def parse_worker_failure(stderr, mode, size, returncode):
     return result
 
 
-def worker(mode, size, *, resource_arm=None, paired_engine=None):
+def worker(mode, size, *, resource_arm=None, paired_engine=None, group_probe=None):
     require_ci()
     os.environ["RAG_DISABLE_DOTENV"] = "1"
     combined = mode.startswith("combined")
@@ -158,6 +160,9 @@ def worker(mode, size, *, resource_arm=None, paired_engine=None):
     engine = "compact" if combined else "legacy"
     adaptive, document_cache = combined, combined
     phases = []
+    if group_probe is not None and (not paired_engine or size != 100000
+                                    or os.getenv("RAG_PAIRED_CPU") != "1"):
+        raise ValueError("Group index diagnostic requires the paired 100k CPU workload")
     if paired_engine is not None:
         from scripts.retrieval_resource_profile import snapshot
         if (mode != "combined_guarded" or size not in (10000, 100000)
@@ -221,7 +226,14 @@ def worker(mode, size, *, resource_arm=None, paired_engine=None):
     client = store.store.client
     with worker_lifecycle(store, client, name) as lifecycle:
         measure("corpus_ready")
-        if paired_engine is not None and size == 100000 and os.getenv("RAG_PAIRED_CPU") == "1":
+        measure_level = run_level
+        if group_probe is not None:
+            from functools import partial
+            lifecycle["phase"] = "payload_schema"
+            monitor = group_probe.prepare(client, name)
+            measure_level = partial(run_level, capture=group_probe.capture)
+            lifecycle["phase"] = "ingestion"
+        elif paired_engine is not None and size == 100000 and os.getenv("RAG_PAIRED_CPU") == "1":
             from scripts.packed_server_state import ServerState
             monitor = ServerState(client, name)
         start = time.perf_counter()
@@ -268,7 +280,7 @@ def worker(mode, size, *, resource_arm=None, paired_engine=None):
         levels = []
         for n in LEVELS:
             lifecycle["phase"] = f"query_level_{n}"
-            levels.append(run_level(retriever, cases, n))
+            levels.append(measure_level(retriever, cases, n))
             measure(f"query_{n}")
         lifecycle["phase"] = "report_assembly"
         report = {"mode": mode, "documents": size, "route_counts": routes,
@@ -286,9 +298,12 @@ def worker(mode, size, *, resource_arm=None, paired_engine=None):
             if size == 100000:
                 from scripts.packed_latency import profile
                 lifecycle["phase"] = "20_worker_attribution"
-                report["latency"] = profile(retriever, cases, client, run_level, monitor)
+                report["latency"] = profile(retriever, cases, client, measure_level, monitor)
                 if monitor is not None:
                     report["server_state"] = monitor.report
+            if group_probe is not None:
+                lifecycle["phase"] = "payload_verification"
+                report["payload"] = group_probe.finish(store, client, name)
             lifecycle["phase"] = "paired_parity_and_refresh"
             report["probe"] = probe(retriever, cases, docs, store, manager, client, name)
         lifecycle["report"] = report
