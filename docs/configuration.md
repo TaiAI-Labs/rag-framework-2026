@@ -101,6 +101,32 @@ ENABLE_DOCUMENT_CARDS=true  # one LLM card per document at ingest, for questions
 ENABLE_GRAPH=false          # knowledge graph + community reports at ingest (GraphRAG, "graph" extra)
 ```
 
+### Knowledge bases
+
+```bash
+# Requests take "kb" (JSON field, form field for /ingest, query parameter for
+# /search and GET /documents). Each knowledge base is a collection of its own:
+# "<DEFAULT_COLLECTION_NAME>--<kb>"; the default one is DEFAULT_COLLECTION_NAME.
+# They share the embedding model, reranker, LLM and Qdrant client. Writing to a
+# new name creates it; GET /kbs lists them, DELETE /kbs/{name} drops one.
+# Access per API key (with ENABLE_API_AUTH); a key not listed reaches "default" only:
+# KB_ACCESS=key-hr=hr;key-admin=*
+```
+
+### Chat sessions
+
+```bash
+# POST /chat keeps one history per session_id. Each follow-up is rewritten by the
+# LLM into a standalone question from the last turns (one call per follow-up), then
+# answered like /query. Sessions live in memory unless CHAT_SESSIONS_DIR is set
+# (one JSON file each); with ENABLE_API_AUTH only the key that started a session
+# can read or continue it.
+# CHAT_SESSIONS_DIR=data/chat_sessions
+CHAT_MAX_SESSIONS=1000     # sessions kept in memory (least recently used leave first)
+CHAT_SESSION_TTL=86400     # seconds a session may stay unused
+CHAT_HISTORY_TURNS=3       # turns the rewrite of a follow-up reads
+```
+
 ### Caching
 
 ```bash

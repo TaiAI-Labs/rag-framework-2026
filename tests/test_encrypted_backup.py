@@ -10,7 +10,7 @@ from src.core.encrypted_backup import (
     backup_encrypted, extract_archive, read_key, restore_encrypted, seal,
     unseal, verify_encrypted,
 )
-from tests.recovery_helpers import FakeQdrant, state
+from tests.recovery_helpers import FakeQdrant, requires_posix, state
 
 
 def setup_paths(tmp_path):
@@ -21,6 +21,7 @@ def setup_paths(tmp_path):
     return source, staging, bundle, envelope
 
 
+@requires_posix
 def test_encrypted_roundtrip_and_no_overwrite(tmp_path):
     source, staging, bundle, envelope = setup_paths(tmp_path)
     key = os.urandom(32)
@@ -38,6 +39,7 @@ def test_encrypted_roundtrip_and_no_overwrite(tmp_path):
     assert not list(staging.iterdir())
 
 
+@requires_posix
 @pytest.mark.parametrize("damage", ["wrong-key", "ciphertext", "header", "tag", "truncate"])
 def test_authentication_failure_before_qdrant_mutation(tmp_path, damage):
     source, staging, bundle, envelope = setup_paths(tmp_path)
@@ -72,6 +74,7 @@ def test_unsafe_archive_rejected(tmp_path, name):
         extract_archive(archive, tmp_path / "extract")
 
 
+@requires_posix
 def test_key_file_permissions_and_length(tmp_path):
     path = tmp_path / "key"
     path.write_bytes(os.urandom(32))
@@ -86,6 +89,7 @@ def test_key_file_permissions_and_length(tmp_path):
         read_key(path)
 
 
+@requires_posix
 def test_randomized_envelopes(tmp_path):
     source, staging, bundle, envelope = setup_paths(tmp_path)
     key = os.urandom(32)

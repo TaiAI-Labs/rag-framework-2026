@@ -9,7 +9,6 @@ from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
-import resource
 import subprocess
 import sys
 import time
@@ -19,6 +18,7 @@ import uuid
 import numpy as np
 from langchain_core.documents import Document
 
+from scripts.process_memory import peak_rss
 from scripts.qdrant_transport_diagnostics import benchmark_transport, transport_metadata
 from src.core.adaptive_hybrid import plan_hybrid
 from src.core.embeddings import DocumentCachedEmbeddings, QueryCachedEmbeddings
@@ -37,10 +37,6 @@ def require_ci():
         raise RuntimeError("Requires an isolated GitHub Actions Qdrant service")
     if os.environ.get("QDRANT_API_KEY"):
         raise RuntimeError("Never run with production credentials")
-
-
-def peak_rss():
-    return int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024)
 
 
 def run_level(retriever, cases, workers):

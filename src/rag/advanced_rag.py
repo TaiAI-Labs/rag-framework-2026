@@ -232,6 +232,8 @@ class AdvancedRAG:
         strict_restore: bool = False,
         transaction_journal_path: Optional[str] = None,
         secure_generation: bool = False,
+        vector_store: Optional[VectorStoreManager] = None,
+        llm: Optional[LLMManager] = None,
     ):
         """
         Initialize Advanced RAG.
@@ -300,6 +302,12 @@ class AdvancedRAG:
             max_context_entities: Most graph entities added to one query's context
                 (given as one "knowledge graph" source)
             max_context_communities: Most community reports added to one query's context
+            vector_store: A store to use instead of building one, e.g. a
+                ``sibling()`` of another pipeline's store: the pipelines then
+                share its embedding model and Qdrant client (several knowledge
+                bases, see ``src/rag/knowledge_bases.py``). The embedding,
+                collection and location arguments are then ignored.
+            llm: An LLM manager to share instead of building one
         """
         # Initialize components
         self.document_loader = DocumentLoader()
@@ -307,20 +315,27 @@ class AdvancedRAG:
             chunk_size=chunk_size,
             chunk_overlap=chunk_overlap,
         )
-        self.embeddings = EmbeddingsManager(
-            provider=embedding_provider,
-            model_name=embedding_model,
-            device=embedding_device,
-        )
-        self.vector_store = VectorStoreManager(
-            provider=vector_store_provider,
-            embeddings=self.embeddings,
-            collection_name=collection_name,
-            persist_directory=persist_directory,
-            url=vector_store_url,
-            api_key=vector_store_api_key,
-        )
-        self.llm = LLMManager(
+        if vector_store is not None:
+            self.embeddings = vector_store.embeddings
+            self.vector_store = vector_store
+            collection_name = vector_store.config.collection_name
+            vector_store_provider = vector_store.config.provider
+            persist_directory = vector_store.config.persist_directory
+        else:
+            self.embeddings = EmbeddingsManager(
+                provider=embedding_provider,
+                model_name=embedding_model,
+                device=embedding_device,
+            )
+            self.vector_store = VectorStoreManager(
+                provider=vector_store_provider,
+                embeddings=self.embeddings,
+                collection_name=collection_name,
+                persist_directory=persist_directory,
+                url=vector_store_url,
+                api_key=vector_store_api_key,
+            )
+        self.llm = llm or LLMManager(
             provider=llm_provider,
             model=llm_model,
             api_key=llm_api_key,
