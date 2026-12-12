@@ -150,7 +150,7 @@ def parse_worker_failure(stderr, mode, size, returncode):
     return result
 
 
-def worker(mode, size, *, resource_arm=None):
+def worker(mode, size, *, resource_arm=None, paired_engine=None):
     require_ci()
     os.environ["RAG_DISABLE_DOTENV"] = "1"
     combined = mode.startswith("combined")
@@ -158,6 +158,12 @@ def worker(mode, size, *, resource_arm=None):
     engine = "compact" if combined else "legacy"
     adaptive, document_cache = combined, combined
     phases = []
+    if paired_engine is not None:
+        from scripts.retrieval_resource_profile import snapshot
+        if (mode != "combined_guarded" or size not in (10000, 100000)
+                or paired_engine not in ("compact", "packed") or resource_arm is not None):
+            raise ValueError("Invalid paired server workload")
+        engine = paired_engine
     if resource_arm is not None:
         from scripts.retrieval_resource_profile import configuration, snapshot
         if size != 100000 or mode != "legacy_guarded":
@@ -169,7 +175,7 @@ def worker(mode, size, *, resource_arm=None):
         guarded = True
 
     def measure(phase):
-        if resource_arm is not None:
+        if resource_arm is not None or paired_engine is not None:
             phases.append(snapshot(phase))
 
     measure("start")
@@ -267,6 +273,11 @@ def worker(mode, size, *, resource_arm=None):
         if resource_arm is not None:
             report.update(resource_arm=resource_arm, resource_configuration=settings,
                           resource_phases=phases)
+        if paired_engine is not None:
+            from scripts.packed_server_probe import probe
+            report.update(resource_phases=phases, engine=retriever._bm25_engine)
+            lifecycle["phase"] = "paired_parity_and_refresh"
+            report["probe"] = probe(retriever, cases, docs, store, manager, client, name)
         lifecycle["report"] = report
         return report
 
