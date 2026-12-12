@@ -59,7 +59,8 @@ def _copy_database(source, destination):
             origin.backup(target)
             target.execute("PRAGMA journal_mode=DELETE")
         report = verify_catalog_file(temp)
-        with temp.open("rb") as handle:
+        # Windows requires a writable descriptor to flush the snapshot.
+        with temp.open("r+b") as handle:
             os.fsync(handle.fileno())
         # Exclusive publication; hard link avoids replacing a concurrent file.
         os.link(temp, destination)

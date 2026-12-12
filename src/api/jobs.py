@@ -23,6 +23,8 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from src.rag.knowledge_bases import DEFAULT_KB, valid_name
+
 logger = logging.getLogger(__name__)
 
 FINISHED = ("succeeded", "failed")
@@ -52,6 +54,10 @@ class IngestJobs:
         replay = []
         if self.state_path and self.state_path.exists():
             for job in json.loads(self.state_path.read_text(encoding="utf-8")):
+                # Earlier single-collection deployments stored no destination.
+                job.setdefault("kb", DEFAULT_KB)
+                if not valid_name(job["kb"]):
+                    raise ValueError("Invalid knowledge base in ingestion state")
                 if job["status"] not in FINISHED or (
                     job.get("recovering") and job["status"] == "failed"
                 ):
@@ -113,6 +119,7 @@ class IngestJobs:
         files: List[str],
         cleanup: Optional[Callable[[], None]] = None,
         payload_dir: Optional[str] = None,
+        kb: str = DEFAULT_KB,
     ) -> Tuple[Dict[str, Any], Future]:
         """
         Queue ``work`` (returns the number of chunks indexed).
@@ -121,9 +128,12 @@ class IngestJobs:
         uploaded files. Returns the job record and a future for callers that
         want to wait.
         """
+        if not valid_name(kb):
+            raise ValueError("Invalid ingestion knowledge base")
         job_id = uuid.uuid4().hex
         job = {
             "job_id": job_id,
+            "kb": kb,
             "status": "queued",
             "files": list(files),
             "chunks": None,
