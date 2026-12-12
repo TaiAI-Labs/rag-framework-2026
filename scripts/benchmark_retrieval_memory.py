@@ -8,10 +8,11 @@ import argparse
 import json
 import os
 from pathlib import Path
-import resource
 import subprocess
 import sys
 import time
+
+from scripts.process_memory import peak_rss
 
 SIZE = 10000
 ARMS = {
@@ -64,7 +65,7 @@ def parse_current_rss(status):
 def snapshot(phase, start):
     return {"phase": phase,
             "current_rss_bytes": parse_current_rss(Path("/proc/self/status").read_text()),
-            "peak_rss_bytes": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024,
+            "peak_rss_bytes": peak_rss(),
             "elapsed_seconds": time.perf_counter() - start}
 
 

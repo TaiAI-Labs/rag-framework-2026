@@ -26,19 +26,20 @@ Usage:
     uvicorn src.api.app:app --host 0.0.0.0 --port 8000
 """
 
-from contextlib import aclosing
+from contextlib import aclosing, asynccontextmanager
 from typing import List, Optional, Dict, Any, Literal
 from pathlib import Path
 from urllib.parse import urlsplit
 import base64
+import hashlib
 import json
 import logging
-import hashlib
 import hmac
 import os
 import sys
 import shutil
 import tempfile
+import threading
 import asyncio
 
 # Keep Windows console output UTF-8 without replacing streams owned by pytest,
@@ -61,6 +62,8 @@ from src.core.llm import LLMManager
 from src.rag import NaiveRAG, AdvancedRAG
 from src.api.jobs import IngestJobs, QueueFull
 from src.api.body_limit import BodyLimitMiddleware
+from src.rag.conversation import ChatRAG, ChatSessions
+from src.rag.knowledge_bases import DEFAULT_KB, KnowledgeBases
 from src.rag.security import EVIDENCE_POLICY
 from src.auth import RateLimiter
 from src.core.document_loader import DocumentLoader
@@ -117,6 +120,19 @@ def _extract_api_key(request: Request) -> Optional[str]:
         return auth_header[7:].strip()
 
     return None
+
+
+KB_PATTERN = r"^[a-z0-9][a-z0-9-]{0,47}$"
+
+
+def _parse_kb_access(value: Optional[str]) -> Dict[str, set]:
+    """``"key-a=hr,public;key-b=*"`` -> ``{"key-a": {"hr", "public"}, "key-b": {"*"}}``."""
+    access: Dict[str, set] = {}
+    for entry in (value or "").split(";"):
+        key, _, names = entry.partition("=")
+        if key.strip():
+            access[key.strip()] = {name.strip() for name in names.split(",") if name.strip()}
+    return access
 
 
 def _safe_upload_name(filename: Optional[str]) -> str:
@@ -239,6 +255,45 @@ class QueryRequest(BaseModel):
         default=None,
         description='Metadata filter, e.g. {"file_name": "tam_cam.md"}; a list value matches any of its items',
     )
+    kb: Optional[str] = Field(
+        default=None, pattern=KB_PATTERN,
+        description="Knowledge base (default: the default one)",
+    )
+
+
+class ChatRequest(BaseModel):
+    """One message of a conversation."""
+    message: str = Field(..., min_length=1, description="What the user writes")
+    session_id: Optional[str] = Field(
+        default=None, pattern=r"^[A-Za-z0-9_-]{1,64}$",
+        description="Conversation to continue (from a previous reply); none starts one",
+    )
+    k: Optional[int] = Field(
+        default=None, ge=1, le=50,
+        description="Number of passages given to the LLM (default: RETRIEVAL_K)",
+    )
+    grade_documents: Optional[bool] = Field(
+        default=None,
+        description="Grade passage relevance with one LLM call (default: the pipeline's grading setting)",
+    )
+    filter: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description='Metadata filter, e.g. {"file_name": "tam_cam.md"}; a list value matches any of its items',
+    )
+    kb: Optional[str] = Field(
+        default=None, pattern=KB_PATTERN,
+        description="Knowledge base (default: the current session's knowledge base or default)",
+    )
+
+
+class ChatResponse(BaseModel):
+    """Answer to one message of a conversation."""
+    session_id: str = Field(..., description="Send it with the next message to continue")
+    question: str = Field(..., description="The standalone question searched and answered")
+    answer: str
+    sources: List[Dict[str, Any]] = Field(default=[], description="Source documents")
+    citations: List[Dict[str, Any]] = Field(default=[], description="Sources the answer cites")
+    abstained: bool = Field(default=False, description="True when the context had no answer")
 
 
 class QueryResponse(BaseModel):
@@ -263,6 +318,7 @@ class MediaURLItem(BaseModel):
 
 class MultimodalURLRequest(BaseModel):
     """Multimodal query using provider-accessible media URLs."""
+    kb: Optional[str] = Field(default=None, pattern=KB_PATTERN)
     question: str = Field(..., min_length=1, max_length=16000, description="Question about the media")
     media: List[MediaURLItem] = Field(..., min_length=1, description="Image/video URLs")
     k: int = Field(default=5, ge=1, le=50, description="Retrieved document count")
@@ -271,6 +327,7 @@ class MultimodalURLRequest(BaseModel):
 
 class OxChatRequest(BaseModel):
     """Text query handled explicitly by Ox Alpha."""
+    kb: Optional[str] = Field(default=None, pattern=KB_PATTERN)
     question: str = Field(..., min_length=1, max_length=16000, description="Question for Ox AI")
     k: int = Field(default=5, ge=1, le=50, description="Retrieved document count")
     use_retrieval: bool = Field(default=True, description="Enrich with indexed documents")
@@ -293,6 +350,10 @@ class DocumentRequest(BaseModel):
     """Request model for adding documents."""
     texts: List[str] = Field(..., min_length=1, max_length=100, description="List of text documents")
     metadatas: Optional[List[Dict[str, Any]]] = Field(default=None, description="Metadata for each document")
+    kb: Optional[str] = Field(
+        default=None, pattern=KB_PATTERN,
+        description="Knowledge base to add to (created when new)",
+    )
 
 
 class DocumentResponse(BaseModel):
@@ -308,11 +369,16 @@ class DeleteDocumentsRequest(BaseModel):
         ..., min_length=1,
         description='Metadata filter, e.g. {"file_name": "tam_cam.md"}; a list value matches any of its items',
     )
+    kb: Optional[str] = Field(
+        default=None, pattern=KB_PATTERN,
+        description="Knowledge base (default: the default one)",
+    )
 
 
 class IngestJob(BaseModel):
     """A background ingestion job."""
     job_id: str
+    kb: str = DEFAULT_KB
     status: Literal["queued", "running", "succeeded", "failed"]
     files: List[str] = Field(default_factory=list, description="Names the files are indexed under")
     chunks: Optional[int] = Field(default=None, description="Chunks indexed, once succeeded")
@@ -466,6 +532,18 @@ def create_app(
         config.get_int("MAX_MULTIMODAL_TOTAL_SIZE_MB", default=50),
     )))
     max_multimodal_total_size_bytes = max_multimodal_total_size_mb * 1024 * 1024
+    chat_sessions = kwargs.pop("chat_sessions", None) or ChatSessions(
+        directory=config.get("CHAT_SESSIONS_DIR") or None,
+        max_sessions=config.get_int("CHAT_MAX_SESSIONS", default=1000),
+        ttl_seconds=config.get_int("CHAT_SESSION_TTL", default=86400),
+    )
+    chat_history_turns = int(kwargs.pop(
+        "chat_history_turns", config.get_int("CHAT_HISTORY_TURNS", default=3),
+    ))
+    # Which knowledge bases each API key may use; unset: every key, every one.
+    kb_access = kwargs.pop("kb_access", None)
+    if kb_access is None:
+        kb_access = _parse_kb_access(config.get("KB_ACCESS", ""))
     vector_store_provider = vector_store_provider or kwargs.pop(
         "vector_store_provider",
         config.get("DEFAULT_VECTOR_STORE", "faiss"),
@@ -494,7 +572,20 @@ def create_app(
         "/health", "/ready", "/ox/status", "/docs", "/redoc", "/openapi.json"
     }
 
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        try:
+            yield
+        finally:
+            await asyncio.to_thread(app.state.ingest_jobs.shutdown)
+            if app.state.knowledge_bases is not None:
+                app.state.knowledge_bases.close_journals()
+            if rag_type == "advanced":
+                rag.close_transaction_journal()
+                rag.vector_store.close()
+
     app = FastAPI(
+        lifespan=lifespan,
         title="Ultimate RAG API",
         description="RESTful API for Retrieval-Augmented Generation with Streaming & Tracing",
         version=__version__,
@@ -533,6 +624,9 @@ def create_app(
                 return JSONResponse(status_code=413, content={"detail": "Request body exceeds limit"})
 
         identity = request.client.host if request.client else "anonymous"
+        # Chat sessions belong to the key that started them; without auth, to anyone.
+        request.state.owner = None
+        request.state.kbs = None  # knowledge bases the caller may use (None: all)
 
         if enable_auth:
             api_key = _extract_api_key(request)
@@ -550,6 +644,10 @@ def create_app(
             if (destructive and role != "admin") or (write and role == "read"):
                 return JSONResponse(status_code=403, content={"detail": "Insufficient permissions"})
             identity = digest.hex()
+            request.state.owner = digest.hex()[:32]
+            # With KB_ACCESS, a key not listed reaches the default knowledge base only.
+            if kb_access:
+                request.state.kbs = kb_access.get(api_key, {DEFAULT_KB})
 
         if getattr(app.state.rag, "index_recovery_required", False) is True:
             return JSONResponse(status_code=503, content={"detail": "Index recovery required"})
@@ -587,35 +685,27 @@ def create_app(
     if production and kwargs.get("use_web_search"):
         raise ValueError("Production web fallback requires a separate security review")
     # Initialize RAG
+    rag_settings = dict(
+        llm_provider=llm_provider,
+        llm_model=llm_model,
+        embedding_provider=embedding_provider,
+        embedding_model=embedding_model,
+        vector_store_provider=vector_store_provider,
+        collection_name=collection_name,
+        persist_directory=persist_directory,
+        vector_store_url=vector_store_url,
+        vector_store_api_key=vector_store_api_key,
+        **kwargs,
+    )
     if rag_type == "advanced":
-        rag = AdvancedRAG(
-            llm_provider=llm_provider,
-            llm_model=llm_model,
-            embedding_provider=embedding_provider,
-            embedding_model=embedding_model,
-            vector_store_provider=vector_store_provider,
-            collection_name=collection_name,
-            persist_directory=persist_directory,
-            vector_store_url=vector_store_url,
-            vector_store_api_key=vector_store_api_key,
+        rag_settings.update(
             strict_restore=production,
             transaction_journal_path=journal_path,
             secure_generation=production,
-            **kwargs
         )
+        rag = AdvancedRAG(**rag_settings)
     else:
-        rag = NaiveRAG(
-            llm_provider=llm_provider,
-            llm_model=llm_model,
-            embedding_provider=embedding_provider,
-            embedding_model=embedding_model,
-            vector_store_provider=vector_store_provider,
-            collection_name=collection_name,
-            persist_directory=persist_directory,
-            vector_store_url=vector_store_url,
-            vector_store_api_key=vector_store_api_key,
-            **kwargs
-        )
+        rag = NaiveRAG(**rag_settings)
 
     # Store RAG instance and tracer
     app.state.rag = rag
@@ -629,6 +719,21 @@ def create_app(
         temperature=ox_temperature,
     )
     app.state.ox_configured = bool(ox_api_key)
+    app.state.chat_sessions = chat_sessions
+    app.state.kb_factory = lambda **shared: AdvancedRAG(**{**rag_settings, **shared})
+    app.state.knowledge_bases = None
+    # Serialize registry creation and job admission with collection deletion.
+    kb_lock = threading.RLock()
+
+    def knowledge_bases() -> KnowledgeBases:
+        with kb_lock:
+            kbs = app.state.knowledge_bases
+            if kbs is None or kbs.default is not app.state.rag:
+                kbs = app.state.knowledge_bases = KnowledgeBases(
+                    app.state.rag, lambda **shared: app.state.kb_factory(**shared),
+                )
+            return kbs
+
     spool_root = None
     if job_state_path and rag_type == "advanced":
         spool_root = Path(job_state_path).resolve().parent / "ingest-spool"
@@ -649,8 +754,12 @@ def create_app(
             if path.is_symlink() or not path.is_file():
                 raise ValueError("Recovery file unavailable")
             paths[filename] = path
-        return (lambda: app.state.rag.add_files(paths),
-                lambda: shutil.rmtree(directory, ignore_errors=True))
+
+        def replay():
+            target = knowledge_bases().get(job["kb"], create=True)
+            return target.add_files(paths)
+
+        return replay, lambda: shutil.rmtree(directory, ignore_errors=True)
 
     app.state.ingest_jobs = IngestJobs(
         max_jobs=config.get_int("INGEST_JOBS_KEPT", default=100),
@@ -661,6 +770,29 @@ def create_app(
     # ========================================================================
     # Endpoints
     # ========================================================================
+
+    def may_use(http: Request, name: str) -> bool:
+        allowed = getattr(http.state, "kbs", None)
+        return allowed is None or "*" in allowed or name in allowed
+
+    def pipeline_for(http: Request, kb: Optional[str], create: bool = False):
+        """The pipeline of a knowledge base the caller may use; 404 otherwise."""
+        name = kb or DEFAULT_KB
+        if not may_use(http, name):
+            raise HTTPException(status_code=404, detail=f"Unknown knowledge base: {name}")
+        if name == DEFAULT_KB:
+            return app.state.rag
+        if app.state.rag_type != "advanced":
+            raise HTTPException(status_code=501, detail="Knowledge bases need the advanced pipeline")
+        try:
+            rag = knowledge_bases().get(name, create=create)
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e))
+        if rag is None:
+            raise HTTPException(status_code=404, detail=f"Unknown knowledge base: {name}")
+        if rag.index_recovery_required:
+            raise HTTPException(status_code=503, detail="Index recovery required")
+        return rag
 
     @app.get("/health", response_model=HealthResponse, tags=["Health"])
     async def health_check():
@@ -683,7 +815,9 @@ def create_app(
             "vector_store_provider": vector_provider,
         }
 
-        if getattr(app.state.rag, "index_recovery_required", False) is True:
+        kbs = app.state.knowledge_bases
+        if (getattr(app.state.rag, "index_recovery_required", False) is True
+                or (kbs is not None and kbs.recovery_required)):
             return JSONResponse(status_code=503, content={
                 "status": "not_ready", "checks": {"index_recovery": "required"},
             })
@@ -722,15 +856,16 @@ def create_app(
         }
 
     @app.post("/query", response_model=QueryResponse, tags=["RAG"])
-    def query_rag(request: QueryRequest):
+    def query_rag(request: QueryRequest, http: Request):
         """
         Query the RAG system synchronously.
         """
-        trace_input = {"question": request.question, "k": request.k, "filter": request.filter}
+        rag = pipeline_for(http, request.kb)
+        trace_input = {"question": request.question, "k": request.k, "filter": request.filter, "kb": request.kb}
         with app.state.tracer.trace("query", input=trace_input) as trace:
             try:
                 if app.state.rag_type == "advanced":
-                    result = app.state.rag.query_detailed(
+                    result = rag.query_detailed(
                         question=request.question,
                         k=request.k,
                         transform_query=request.transform_query,
@@ -745,7 +880,7 @@ def create_app(
                         abstained=bool(result.get("abstained")),
                     )
                 else:
-                    result = app.state.rag.query_with_sources(
+                    result = rag.query_with_sources(
                         question=request.question,
                         k=request.k,
                         filter=request.filter,
@@ -772,7 +907,7 @@ def create_app(
                 raise HTTPException(status_code=500, detail=error_detail(e))
 
     @app.post("/query/stream", tags=["RAG"])
-    async def query_rag_stream(request: QueryRequest):
+    async def query_rag_stream(request: QueryRequest, http: Request):
         """
         Stream the answer with Server-Sent Events.
 
@@ -787,8 +922,8 @@ def create_app(
         Retrieval runs once, in a worker thread, with the same options as /query;
         tokens are read in worker threads too, so the event loop never blocks.
         """
-        trace_input = {"question": request.question, "k": request.k, "filter": request.filter}
-        rag = app.state.rag
+        trace_input = {"question": request.question, "k": request.k, "filter": request.filter, "kb": request.kb}
+        rag = pipeline_for(http, request.kb)
 
         async def sse_event_generator():
             # Opened inside the generator: steps run in worker threads during
@@ -842,6 +977,115 @@ def create_app(
                 trace.update(output=f"error: {type(e).__name__}")
 
         return StreamingResponse(sse_event_generator(), media_type="text/event-stream")
+
+    def chat_for(request: Request, body: ChatRequest) -> tuple:
+        """The chat over a knowledge base's pipeline, and who the caller's sessions belong to."""
+        if app.state.rag_type != "advanced":
+            raise HTTPException(status_code=501, detail="Chat needs the advanced pipeline")
+        owner = request.state.owner
+        sessions = app.state.chat_sessions
+        kb = body.kb
+        if body.session_id:
+            kb = kb or sessions.knowledge_base(body.session_id, owner)
+            if not sessions.available(body.session_id, owner, kb=kb or DEFAULT_KB):
+                raise HTTPException(status_code=404, detail="Unknown session")
+        kb = kb or DEFAULT_KB
+        chat = ChatRAG(pipeline_for(request, kb), sessions, history_turns=chat_history_turns, kb=kb)
+        return chat, owner
+
+    @app.post("/chat", response_model=ChatResponse, tags=["Chat"])
+    def chat_message(body: ChatRequest, request: Request):
+        """
+        Answer one message of a conversation.
+
+        Without ``session_id`` a new conversation starts; send the returned
+        ``session_id`` with the next message. A follow-up is rewritten into a
+        standalone question from the last turns (one more LLM call), which is
+        then answered like /query. Sessions expire after CHAT_SESSION_TTL
+        seconds unused; with API keys on, only the key that started a session
+        can use it.
+        """
+        chat, owner = chat_for(request, body)
+        trace_input = {"message": body.message, "session_id": body.session_id, "filter": body.filter, "kb": chat.kb}
+        with app.state.tracer.trace("chat", input=trace_input) as trace:
+            try:
+                result = chat.chat(
+                    body.message, session_id=body.session_id, owner=owner,
+                    k=body.k, grade_documents=body.grade_documents, filter=body.filter,
+                )
+            except PermissionError:
+                raise HTTPException(status_code=404, detail="Unknown session")
+            except Exception as e:
+                logger.error("Chat failed (%s)", type(e).__name__)
+                trace.update(output=f"error: {type(e).__name__}")
+                raise HTTPException(status_code=500, detail=error_detail(e))
+            trace.update(output=result["answer"])
+        return ChatResponse(
+            session_id=result["session_id"],
+            question=result["question"],
+            answer=result["answer"],
+            sources=result["relevant_docs"],
+            citations=result.get("citations", result["relevant_docs"]),
+            abstained=bool(result.get("abstained")),
+        )
+
+    @app.post("/chat/stream", tags=["Chat"])
+    async def chat_stream(body: ChatRequest, request: Request):
+        """
+        Stream the answer to one message of a conversation (Server-Sent Events).
+
+        Events as for /query/stream; the first (``"status": "sources"``) also
+        carries ``session_id`` and ``question``. The turn joins the session
+        once the answer is complete.
+        """
+        chat, owner = chat_for(request, body)
+        rag = chat.rag
+
+        async def events():
+            try:
+                session_id, question, prepared = await asyncio.to_thread(
+                    chat.prepare, body.message, body.session_id, owner,
+                    k=body.k, grade_documents=body.grade_documents, filter=body.filter,
+                )
+                sources = rag.sources_for(prepared)
+                yield _sse({
+                    "status": "sources", "session_id": session_id, "question": question,
+                    "sources": sources, "abstained": prepared.abstained,
+                })
+                parts = []
+                async for token in _iterate_in_thread(rag.stream_prepared(prepared)):
+                    parts.append(token)
+                    yield _sse({"status": "generating", "chunk": token})
+                answer = "".join(parts)
+                citations, invalid = rag.cited_sources(answer, sources)
+                await asyncio.to_thread(chat.record, session_id, body.message, question, answer, citations, owner)
+                yield _sse({"status": "done", "citations": citations, "invalid_citations": invalid})
+            except Exception as e:
+                logger.error("Chat streaming error (%s)", type(e).__name__)
+                yield _sse({"status": "error", "detail": error_detail(e)})
+
+        return StreamingResponse(events(), media_type="text/event-stream")
+
+    @app.get("/chat/{session_id}", tags=["Chat"])
+    def chat_history(session_id: str, request: Request):
+        """The turns of a conversation: message, standalone question, answer, cited sources."""
+        owner = getattr(request.state, "owner", None)
+        kb = app.state.chat_sessions.knowledge_base(session_id, owner)
+        if kb is None or not may_use(request, kb):
+            raise HTTPException(status_code=404, detail="Unknown session")
+        turns = ChatRAG(None, app.state.chat_sessions, kb=kb).history(session_id, owner)
+        if turns is None:
+            raise HTTPException(status_code=404, detail="Unknown session")
+        return {"session_id": session_id, "turns": turns}
+
+    @app.delete("/chat/{session_id}", tags=["Chat"])
+    def chat_delete(session_id: str, request: Request):
+        """Forget a conversation."""
+        owner = getattr(request.state, "owner", None)
+        kb = app.state.chat_sessions.knowledge_base(session_id, owner)
+        if kb is None or not may_use(request, kb) or not app.state.chat_sessions.delete(session_id, owner, kb=kb):
+            raise HTTPException(status_code=404, detail="Unknown session")
+        return {"status": "deleted", "session_id": session_id}
 
     def require_ox_configuration() -> None:
         """Fail before provider access when the dedicated Ox key is absent."""
@@ -947,6 +1191,7 @@ def create_app(
         return media, metadata
 
     async def execute_multimodal_query(
+        rag,
         question: str,
         media: List[Dict[str, str]],
         media_metadata: List[Dict[str, Any]],
@@ -959,7 +1204,7 @@ def create_app(
         question = question.strip()
         if not question:
             raise HTTPException(status_code=400, detail="Question cannot be empty")
-        if not hasattr(app.state.rag, "query_multimodal"):
+        if not hasattr(rag, "query_multimodal"):
             raise HTTPException(
                 status_code=501,
                 detail="The configured RAG pipeline does not support multimodal queries",
@@ -983,7 +1228,7 @@ def create_app(
             if llm is not None:
                 query_kwargs["llm"] = llm
             result = await asyncio.to_thread(
-                app.state.rag.query_multimodal,
+                rag.query_multimodal,
                 **query_kwargs,
             )
             response = MultimodalQueryResponse(
@@ -1012,15 +1257,19 @@ def create_app(
         tags=["Multimodal"],
     )
     async def query_multimodal_upload(
+        http: Request,
         question: str = Form(..., min_length=1),
+        kb: Optional[str] = Form(default=None, pattern=KB_PATTERN),
         files: List[UploadFile] = File(...),
         k: int = Form(default=5, ge=1, le=50),
         use_retrieval: bool = Form(default=True),
     ):
         """Analyze uploaded images/videos and optionally enrich with RAG context."""
         try:
+            rag = pipeline_for(http, kb)
             media, media_metadata = await prepare_multimodal_uploads(files)
             return await execute_multimodal_query(
+                rag,
                 question.strip(),
                 media,
                 media_metadata,
@@ -1039,10 +1288,11 @@ def create_app(
         response_model=MultimodalQueryResponse,
         tags=["Multimodal"],
     )
-    async def query_multimodal_url(request: MultimodalURLRequest):
+    async def query_multimodal_url(request: MultimodalURLRequest, http: Request):
         """Analyze public image/video URLs without downloading them in this API."""
         media, media_metadata = prepare_multimodal_urls(request)
         return await execute_multimodal_query(
+            pipeline_for(http, request.kb),
             request.question.strip(),
             media,
             media_metadata,
@@ -1051,9 +1301,10 @@ def create_app(
         )
 
     @app.post("/ox/chat", response_model=OxQueryResponse, tags=["Ox AI"])
-    async def ox_chat(request: OxChatRequest):
+    async def ox_chat(request: OxChatRequest, http: Request):
         """Ask Ox Alpha a text question, optionally grounded in this RAG index."""
         require_ox_configuration()
+        rag = pipeline_for(http, request.kb)
         question = request.question.strip()
         if not question:
             raise HTTPException(status_code=400, detail="Question cannot be empty")
@@ -1067,9 +1318,9 @@ def create_app(
         )
         try:
             docs = []
-            if request.use_retrieval and app.state.rag.num_chunks:
+            if request.use_retrieval and rag.num_chunks:
                 docs = await asyncio.to_thread(
-                    app.state.rag.retrieve,
+                    rag.retrieve,
                     question,
                     k=request.k,
                 )
@@ -1108,7 +1359,9 @@ def create_app(
         tags=["Ox AI"],
     )
     async def ox_analyze_upload(
+        http: Request,
         question: str = Form(..., min_length=1),
+        kb: Optional[str] = Form(default=None, pattern=KB_PATTERN),
         files: List[UploadFile] = File(...),
         k: int = Form(default=5, ge=1, le=50),
         use_retrieval: bool = Form(default=True),
@@ -1116,8 +1369,10 @@ def create_app(
         """Analyze uploaded images/videos with Ox Alpha and optional RAG context."""
         require_ox_configuration()
         try:
+            rag = pipeline_for(http, kb)
             media, media_metadata = await prepare_multimodal_uploads(files)
             return await execute_multimodal_query(
+                rag,
                 question.strip(),
                 media,
                 media_metadata,
@@ -1138,11 +1393,12 @@ def create_app(
         response_model=MultimodalQueryResponse,
         tags=["Ox AI"],
     )
-    async def ox_analyze_url(request: MultimodalURLRequest):
+    async def ox_analyze_url(request: MultimodalURLRequest, http: Request):
         """Analyze public image/video URLs with Ox Alpha and optional RAG context."""
         require_ox_configuration()
         media, media_metadata = prepare_multimodal_urls(request)
         return await execute_multimodal_query(
+            pipeline_for(http, request.kb),
             request.question.strip(),
             media,
             media_metadata,
@@ -1153,14 +1409,15 @@ def create_app(
         )
 
     @app.post("/documents", response_model=DocumentResponse, tags=["Documents"])
-    def add_documents(request: DocumentRequest):
-        """Add text documents to the knowledge base."""
+    def add_documents(request: DocumentRequest, http: Request):
+        """Add text documents to a knowledge base (a new name creates it)."""
         if sum(len(text.encode("utf-8")) for text in request.texts) > max_ingest_bytes:
             raise HTTPException(status_code=413, detail="Text documents exceed total size limit")
         if request.metadatas is not None and len(request.metadatas) != len(request.texts):
             raise HTTPException(status_code=422, detail="Metadata count must equal text count")
+        rag = pipeline_for(http, request.kb, create=True)
         try:
-            num_chunks = app.state.rag.add_texts(
+            num_chunks = rag.add_texts(
                 texts=request.texts,
                 metadatas=request.metadatas,
             )
@@ -1174,24 +1431,28 @@ def create_app(
             raise HTTPException(status_code=500, detail=error_detail(e))
 
     @app.get("/documents", tags=["Documents"])
-    def list_documents():
+    def list_documents(
+        http: Request,
+        kb: Optional[str] = Query(default=None, pattern=KB_PATTERN, description="Knowledge base"),
+    ):
         """
-        The indexed documents: counts, and one entry per document (source,
-        file name, chunks, whether it has a card) with the advanced pipeline.
+        The indexed documents of a knowledge base: counts, and one entry per
+        document (source, file name, chunks, whether it has a card) with the
+        advanced pipeline.
         """
-        rag = app.state.rag
+        rag = pipeline_for(http, kb)
         listing = {"num_documents": rag.num_documents, "num_chunks": rag.num_chunks}
         if hasattr(rag, "list_documents"):
             listing["documents"] = rag.list_documents()
         return listing
 
     @app.delete("/documents", response_model=DocumentResponse, tags=["Documents"])
-    def delete_documents(request: DeleteDocumentsRequest):
+    def delete_documents(request: DeleteDocumentsRequest, http: Request):
         """
         Remove the documents a metadata filter matches, with their cards and
         graph entries. An uploaded file is ``{"file_name": "<name>"}``.
         """
-        rag = app.state.rag
+        rag = pipeline_for(http, request.kb)
         if not hasattr(rag, "delete_documents"):
             raise HTTPException(status_code=501, detail="This pipeline cannot delete documents")
         try:
@@ -1210,7 +1471,12 @@ def create_app(
     @app.post("/ingest", response_model=IngestJob, status_code=202, tags=["Documents"])
     async def ingest_files(
         response: Response,
+        http: Request,
         files: List[UploadFile] = File(...),
+        kb: Optional[str] = Form(
+            default=None, pattern=KB_PATTERN,
+            description="Knowledge base to add to (created when new; default: the default one)",
+        ),
         wait: bool = Query(
             default=False,
             description="Wait until the files are indexed (200) instead of returning the queued job (202)",
@@ -1224,6 +1490,8 @@ def create_app(
         replaces the earlier version. Poll ``GET /ingest/{job_id}`` for the
         outcome; queries keep working while a job runs.
         """
+        if not may_use(http, kb or DEFAULT_KB):
+            raise HTTPException(status_code=404, detail=f"Unknown knowledge base: {kb}")
         if len(files) > max_ingest_files:
             raise HTTPException(status_code=413, detail="Too many ingestion files")
         names = [_safe_upload_name(file.filename) for file in files]
@@ -1265,20 +1533,21 @@ def create_app(
                 except Exception:
                     pass
 
-        rag = app.state.rag
-        if app.state.rag_type == "advanced":
-            def work():
-                return rag.add_files(paths)
-        else:
-            def work():
-                return rag.add_documents([str(path) for path in paths.values()])
-
         jobs = app.state.ingest_jobs
         try:
-            job, future = jobs.submit(
-                work, names, cleanup=lambda: shutil.rmtree(upload_dir, ignore_errors=True),
-                payload_dir=upload_dir.name if spool_root else None,
-            )
+            with kb_lock:
+                rag = pipeline_for(http, kb, create=True)
+
+                def work():
+                    if app.state.rag_type == "advanced":
+                        return rag.add_files(paths)
+                    return rag.add_documents([str(path) for path in paths.values()])
+
+                job, future = jobs.submit(
+                    work, names, cleanup=lambda: shutil.rmtree(upload_dir, ignore_errors=True),
+                    payload_dir=upload_dir.name if spool_root else None,
+                    kb=kb or DEFAULT_KB,
+                )
         except QueueFull:
             shutil.rmtree(upload_dir, ignore_errors=True)
             raise HTTPException(status_code=429, detail="Ingestion queue full")
@@ -1297,21 +1566,58 @@ def create_app(
         return job
 
     @app.get("/ingest/{job_id}", response_model=IngestJob, tags=["Documents"])
-    async def ingest_job_status(job_id: str):
+    async def ingest_job_status(job_id: str, http: Request):
         """Status of an ingestion job."""
         job = app.state.ingest_jobs.get(job_id)
-        if job is None:
+        if job is None or not may_use(http, job["kb"]):
             raise HTTPException(status_code=404, detail="Unknown ingestion job")
         return job
 
     @app.get("/ingest", response_model=List[IngestJob], tags=["Documents"])
-    async def list_ingest_jobs():
+    async def list_ingest_jobs(http: Request):
         """Recent ingestion jobs, newest first."""
-        return app.state.ingest_jobs.list()
+        return [job for job in app.state.ingest_jobs.list() if may_use(http, job["kb"])]
+
+    @app.get("/kbs", tags=["Knowledge bases"])
+    def list_knowledge_bases(http: Request):
+        """The knowledge bases the caller may use, with their counts."""
+        if app.state.rag_type != "advanced":
+            if not may_use(http, DEFAULT_KB):
+                return {"knowledge_bases": []}
+            rag = app.state.rag
+            return {"knowledge_bases": [
+                {"name": DEFAULT_KB, "documents": rag.num_documents, "chunks": rag.num_chunks},
+            ]}
+        kbs = knowledge_bases()
+        return {"knowledge_bases": [kbs.stats(name) for name in kbs.names() if may_use(http, name)]}
+
+    @app.delete("/kbs/{name}", tags=["Knowledge bases"])
+    def drop_knowledge_base(name: str, http: Request):
+        """Delete a knowledge base with all its documents (not the default one)."""
+        if name == DEFAULT_KB:
+            raise HTTPException(
+                status_code=400,
+                detail="The default knowledge base cannot be dropped; DELETE /documents empties it",
+            )
+        if not may_use(http, name) or app.state.rag_type != "advanced":
+            raise HTTPException(status_code=404, detail=f"Unknown knowledge base: {name}")
+        try:
+            with kb_lock:
+                if any(job["kb"] == name and not job.get("finished_at")
+                       for job in app.state.ingest_jobs.list()):
+                    raise HTTPException(status_code=409, detail="Ingestion in progress")
+                dropped = knowledge_bases().drop(name)
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e))
+        if not dropped:
+            raise HTTPException(status_code=404, detail=f"Unknown knowledge base: {name}")
+        return {"status": "dropped", "name": name}
 
     @app.post("/search", tags=["RAG"])
     def search_documents(
+        http: Request,
         query: str = Query(..., description="Search query"),
+        kb: Optional[str] = Query(default=None, pattern=KB_PATTERN, description="Knowledge base"),
         k: int = Query(default=5, ge=1, le=50, description="Number of results"),
         filter: Optional[Dict[str, Any]] = Body(
             default=None, embed=True,
@@ -1319,8 +1625,9 @@ def create_app(
         ),
     ):
         """Search for relevant documents without generating an answer."""
+        rag = pipeline_for(http, kb)
         try:
-            docs = app.state.rag.retrieve(query, k=k, filter=filter)
+            docs = rag.retrieve(query, k=k, filter=filter)
             results = [
                 SearchResult(content=doc.page_content, metadata=doc.metadata)
                 for doc in docs

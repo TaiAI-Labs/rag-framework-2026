@@ -5,7 +5,6 @@ import json
 import math
 import os
 from pathlib import Path
-import resource
 import subprocess
 import sys
 import tempfile
@@ -14,6 +13,7 @@ import time
 import uuid
 
 from scripts.benchmark_retrieval_load import require_ci
+from scripts.process_memory import peak_rss
 from scripts.compare_operations_challenge import evaluate, validate_fixture
 from src.evaluation.benchmark import percentile, run_retrieval_benchmark, source_key
 
@@ -95,7 +95,7 @@ def run_level(retrieve, cases, workers, counter, valid_sources):
             "service_p99_ms": percentile(service, 99), "submission_p95_ms": percentile(end, 95),
             "submission_p99_ms": percentile(end, 99), "invalid_results": sum(r[1] for r in results),
             "model_query_calls": counter.calls, "peak_active_model_calls": counter.peak_active,
-            "peak_client_rss_bytes": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss*1024,
+            "peak_client_rss_bytes": peak_rss(),
             "quality": {"configs": {"hybrid": quality}}}
 
 

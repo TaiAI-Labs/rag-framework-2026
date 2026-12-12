@@ -70,16 +70,22 @@ def files_under(root):
     return paths
 
 
-def clean_state(root):
-    require((root / JOURNAL).is_file() and (root / JOBS).is_file(),
-            "Default journal and ingest state must exist")
+def check_journal(path):
     for suffix in ("-wal", "-shm", "-journal"):
-        require(not (root / (JOURNAL + suffix)).exists(), "SQLite sidecar exists")
-    with closing(sqlite3.connect((root / JOURNAL).as_uri() + "?mode=ro", uri=True)) as db:
+        require(not path.with_name(path.name + suffix).exists(), "SQLite sidecar exists")
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
         require(db.execute("PRAGMA quick_check").fetchone() == ("ok",), "Journal corruption")
         for table in ("tx", "undo"):
             count = db.execute("SELECT COUNT(*) FROM " + table).fetchone()[0]  # nosec B608: constant table names
             require(count == 0, "Unresolved journal; recover before backup")
+
+
+def clean_state(root):
+    require((root / JOURNAL).is_file() and (root / JOBS).is_file(),
+            "Default journal and ingest state must exist")
+    check_journal(root / JOURNAL)
+    for path in root.glob(JOURNAL + ".kb-*.sqlite3"):
+        check_journal(path)
     jobs = json.loads((root / JOBS).read_text(encoding="utf-8"))
     require(isinstance(jobs, list), "Invalid ingest state")
     for job in jobs:

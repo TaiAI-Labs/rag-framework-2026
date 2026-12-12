@@ -10,6 +10,7 @@ import time
 
 import numpy as np
 
+from scripts.process_memory import peak_rss
 from src.core.index_outbox import IndexOutboxWorker
 from src.core.knowledge_catalog import KnowledgeCatalog
 from src.core.knowledge_recovery import backup_catalog, restore_catalog
@@ -111,7 +112,6 @@ def run(size, workers, root):
         blobs = db.execute("SELECT COUNT(*) FROM blobs").fetchone()[0]
         if blobs != (size + 9) // 10 + sample:
             raise RuntimeError("Blob deduplication mismatch")
-    import resource
     return {"documents": size, "workers": workers, "active": active, "versions": size + sample,
             "unique_blobs": blobs, "updated": sample, "archived": sample, "events_replayed": processed,
             "ingest_seconds": ingest, "ingest_docs_per_second": size / ingest,
@@ -120,7 +120,7 @@ def run(size, workers, root):
             "list_seconds": list_seconds, "page_p95_ms": float(np.percentile(pages, 95)),
             "backup_seconds": backup_seconds, "restore_seconds": restore_seconds,
             "reconcile_seconds": reconcile_seconds, "snapshot_bytes": snapshot.stat().st_size,
-            "peak_rss_bytes": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024,
+            "peak_rss_bytes": peak_rss(),
             "passed": True}
 
 

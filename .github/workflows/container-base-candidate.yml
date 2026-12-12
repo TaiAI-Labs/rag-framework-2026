@@ -177,7 +177,7 @@ jobs:
             -v "$PWD/tests:/app/tests:ro" -v "$RUNNER_TEMP/compat-harness:/harness:ro" \
             --entrypoint /opt/venv/bin/python "$image" -m pytest --collect-only -q -p no:cacheprovider \
             tests/test_disaster_recovery.py tests/test_encrypted_backup.py tests/test_backup_operations.py | tee "$RUNNER_TEMP/compat-host-evidence/recovery-collection.txt"
-          grep -Eq '^26 tests collected' "$RUNNER_TEMP/compat-host-evidence/recovery-collection.txt"
+          grep -Eq '^27 tests collected' "$RUNNER_TEMP/compat-host-evidence/recovery-collection.txt"
       - name: Run unchanged encrypted recovery and backup operations tests inside candidate
         if: ${{ !cancelled() && steps.recovery_preflight.outcome == 'success' }}
         run: |
@@ -236,9 +236,10 @@ jobs:
           assert metrics["verified_collections"] == 4
           suite = ElementTree.parse(root / "recovery-junit.xml").getroot()
           cases = suite.findall(".//testcase")
-          assert len(cases) == 26
+          assert len(cases) == 27
+          assert sum(case.get("name") == "test_unresolved_named_journal_rejected" for case in cases) == 1
           assert all(not any(case.find(tag) is not None for tag in ("failure", "error", "skipped")) for case in cases)
-          print("12 model comparisons and 26 recovery tests verified; 4 restored collections")
+          print("12 model comparisons and 27 recovery tests verified; 4 restored collections")
           PY
       - uses: actions/upload-artifact@v4
         if: always()

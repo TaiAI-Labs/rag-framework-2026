@@ -8,7 +8,9 @@ import pytest
 from src.core.backup_operations import inspect_vault
 from src.core.disaster_recovery import backup
 from src.core.encrypted_backup import seal
-from tests.recovery_helpers import FakeQdrant, state
+from tests.recovery_helpers import FakeQdrant, requires_posix, state
+
+pytestmark = requires_posix
 
 NOW = datetime(2026, 11, 30, 12, tzinfo=timezone.utc)
 

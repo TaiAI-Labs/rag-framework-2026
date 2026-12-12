@@ -4,7 +4,8 @@ Snapshots are taken between phases, never inside timed queries.
 Linux VmRSS is instantaneous; ru_maxrss is cumulative, not per-phase peak.
 """
 from pathlib import Path
-import resource
+
+from scripts.process_memory import peak_rss
 
 ARMS = {
     "baseline": ("legacy", False, False),
@@ -39,7 +40,7 @@ def snapshot(phase):
         raise ValueError("Unknown resource phase")
     return {"phase": phase,
             "current_rss_bytes": parse_rss(Path("/proc/self/status").read_text()),
-            "peak_rss_bytes": int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024)}
+            "peak_rss_bytes": peak_rss()}
 
 
 def validate_phases(rows):

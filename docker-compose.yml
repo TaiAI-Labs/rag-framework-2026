@@ -38,6 +38,7 @@ services:
       API_KEYS: ${API_KEYS:?Set a strong unique admin API key}
       API_READ_KEYS: ${API_READ_KEYS:-}
       API_WRITE_KEYS: ${API_WRITE_KEYS:-}
+      KB_ACCESS: ${KB_ACCESS:-}
       INGEST_JOB_STATE_PATH: /app/data/ingest-jobs.json
       MAX_PENDING_JOBS: ${MAX_PENDING_JOBS:-16}
       MAX_INGEST_FILES: ${MAX_INGEST_FILES:-10}

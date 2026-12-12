@@ -287,6 +287,48 @@ curl -X DELETE "http://localhost:8000/documents" -H "Content-Type: application/j
      -d '{"filter": {"file_name": "tam_cam.pdf"}}'
 ```
 
+**Hội thoại nhiều lượt** (`/chat`): gửi `session_id` nhận được để hỏi tiếp. Câu hỏi nối tiếp
+("còn người anh thì sao?") được LLM viết lại thành câu hỏi độc lập từ vài lượt gần nhất (thêm
+1 lời gọi LLM mỗi câu hỏi nối tiếp), rồi trả lời như `/query`, nên tìm kiếm, reranker, thẻ
+truyện và trích nguồn giữ nguyên. Phiên nằm trong bộ nhớ (hết hạn sau `CHAT_SESSION_TTL`
+giây không dùng), lưu xuống đĩa nếu đặt `CHAT_SESSIONS_DIR`; khi bật API key, phiên chỉ dùng
+được với key đã tạo nó.
+
+```bash
+curl -X POST "http://localhost:8000/chat" -H "Content-Type: application/json" \
+     -d '{"message": "Cây khế kể về ai?"}'                  # {"session_id": "...", "answer": ...}
+curl -X POST "http://localhost:8000/chat" -H "Content-Type: application/json" \
+     -d '{"message": "Kết cục của người anh ra sao?", "session_id": "<session_id>"}'
+curl "http://localhost:8000/chat/<session_id>"              # lịch sử: câu gốc, câu đã viết lại, trả lời
+curl -X DELETE "http://localhost:8000/chat/<session_id>"
+```
+
+`/chat/stream` trả SSE như `/query/stream`; sự kiện đầu có thêm `session_id` và `question`.
+
+**Nhiều kho tri thức**: thêm `"kb": "<tên>"` vào `/query`, `/chat`, `/documents` (form field
+`kb` cho `/ingest`, tham số `kb` cho `/search` và `GET /documents`). Mỗi kho là một collection
+riêng (`<collection>--<tên>`), nên câu hỏi không bao giờ chạm tài liệu của kho khác; các kho
+dùng chung model embedding, reranker, LLM và client Qdrant. Ghi vào tên mới thì kho được tạo;
+`GET /kbs` liệt kê, `DELETE /kbs/<tên>` xoá cả kho. Khi bật API key, `KB_ACCESS` giới hạn kho
+cho từng key (`key-hr=hr;key-admin=*`; key không có trong danh sách chỉ dùng kho mặc định).
+
+`/ox/chat` và các API phân tích ảnh, video nhận trường `kb` trong JSON hoặc biểu mẫu tải lên.
+Phiên chat ghi nhớ kho ban đầu khi hỏi tiếp. Để đổi kho, hãy tạo phiên mới.
+`GET /ingest` và `GET /ingest/{job_id}` chỉ hiển thị tác vụ thuộc kho mà khóa API được phép xem.
+Nếu kho còn tác vụ nạp đang chờ hoặc đang chạy, yêu cầu xóa kho trả về HTTP 409.
+
+Khi bật nhật ký giao dịch, mỗi kho có tệp riêng cạnh nhật ký mặc định.
+Tác vụ nạp được phục hồi vào kho đã ghi trong trường `kb`. Với dữ liệu cũ thiếu trường này,
+hệ thống dùng kho mặc định cho tác vụ và lịch sử chat. Trước khi nâng cấp một hệ thống
+đã dùng nhiều kho, hãy hoàn tất tác vụ đang chờ và kiểm tra các bản ghi cũ.
+
+```bash
+curl -X POST "http://localhost:8000/ingest?wait=true" -F "files=@quy_che.pdf" -F "kb=hr"
+curl -X POST "http://localhost:8000/query" -H "Content-Type: application/json" \
+     -d '{"question": "Nhân viên được nghỉ phép mấy ngày?", "kb": "hr"}'
+curl "http://localhost:8000/kbs"
+```
+
 ### 3. Chạy Bằng Docker Compose (Production)
 
 ```powershell

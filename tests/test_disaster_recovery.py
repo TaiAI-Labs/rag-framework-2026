@@ -11,9 +11,24 @@ from src.core.disaster_recovery import (
 )
 
 
-from tests.recovery_helpers import FakeQdrant, state
+from tests.recovery_helpers import FakeQdrant, requires_posix, state
 
 
+def test_unresolved_named_journal_rejected(tmp_path):
+    from src.core.disaster_recovery import clean_state
+
+    root = tmp_path / "data"
+    state(root)
+    named = root / (JOURNAL + ".kb-hr.sqlite3")
+    named.write_bytes((root / JOURNAL).read_bytes())
+    clean_state(root)
+    with sqlite3.connect(named) as db:
+        db.execute("INSERT INTO tx VALUES ('unfinished')")
+    with pytest.raises(ValueError, match="Unresolved journal"):
+        clean_state(root)
+
+
+@requires_posix
 def test_backup_verify_restore_and_no_overwrite(tmp_path):
     source, bundle, target = [tmp_path / name for name in ("data", "backup", "restored")]
     state(source)
@@ -30,6 +45,7 @@ def test_backup_verify_restore_and_no_overwrite(tmp_path):
         restore(bundle, tmp_path / "other", destination)
 
 
+@requires_posix
 def test_checksum_rejected_before_remote_mutation(tmp_path):
     source, bundle = tmp_path / "data", tmp_path / "bundle"
     state(source)
@@ -41,6 +57,7 @@ def test_checksum_rejected_before_remote_mutation(tmp_path):
     assert target.uploads == []
 
 
+@requires_posix
 @pytest.mark.parametrize("failure", ["pending", "journal", "symlink", "lease"])
 def test_backup_refuses_unsafe_source(tmp_path, failure):
     source = tmp_path / "data"
@@ -66,6 +83,7 @@ def test_backup_refuses_unsafe_source(tmp_path, failure):
             lease.close()
 
 
+@requires_posix
 @pytest.mark.skipif(not (os.getenv("DR_SOURCE_URL") and os.getenv("DR_TARGET_URL")),
                     reason="requires two dedicated empty Qdrant servers")
 def test_real_snapshot_recovery(tmp_path):

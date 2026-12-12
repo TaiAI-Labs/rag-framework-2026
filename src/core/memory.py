@@ -305,6 +305,25 @@ class ConversationalRAG:
             llm=llm or rag.llm
         )
 
+    def _standalone(self, question: str) -> str:
+        """
+        The question rewritten to stand alone, from the recent turns.
+
+        Pasting the history into the query made the search look for the whole
+        conversation; the rewrite (one LLM call per follow-up) resolves
+        references instead, see ``src/rag/conversation.py``.
+        """
+        from src.rag.conversation import Turn, condense_question
+
+        turns, pending = [], None
+        for message in self.memory.get_history():
+            if message["role"] == "user":
+                pending = message["content"]
+            elif message["role"] == "assistant" and pending is not None:
+                turns.append(Turn(message=pending, question=pending, answer=message["content"]))
+                pending = None
+        return condense_question(self.rag.llm, turns, question)
+
     def query(self, question: str, **kwargs) -> str:
         """
         Query with conversation context.
@@ -316,20 +335,7 @@ class ConversationalRAG:
         Returns:
             Answer string
         """
-        # Get conversation context
-        context = self.memory.get_context_for_prompt()
-
-        # Build enhanced question with context
-        if context:
-            enhanced_question = f"""Previous conversation:
-{context}
-
-Current question: {question}"""
-        else:
-            enhanced_question = question
-
-        # Query RAG
-        answer = self.rag.query(enhanced_question, **kwargs)
+        answer = self.rag.query(self._standalone(question), **kwargs)
 
         # Update memory
         self.memory.add_user_message(question)
@@ -348,21 +354,8 @@ Current question: {question}"""
         Yields:
             Response tokens
         """
-        # Get conversation context
-        context = self.memory.get_context_for_prompt()
-
-        # Build enhanced question
-        if context:
-            enhanced_question = f"""Previous conversation:
-{context}
-
-Current question: {question}"""
-        else:
-            enhanced_question = question
-
-        # Stream response
         full_response = []
-        for token in self.rag.stream(enhanced_question, **kwargs):
+        for token in self.rag.stream(self._standalone(question), **kwargs):
             full_response.append(token)
             yield token
 

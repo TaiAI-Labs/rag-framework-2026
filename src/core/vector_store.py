@@ -495,6 +495,34 @@ class VectorStoreManager:
             info["points"] = self.count()
         return info
 
+    def collection_names(self) -> List[str]:
+        """
+        Collections at this store's location: Qdrant collections, or the FAISS
+        index files of the persist directory (empty for other backends).
+        """
+        if self.config.provider == "qdrant":
+            client = (self._client_owner or self).store.client
+            return sorted(collection.name for collection in client.get_collections().collections)
+        if self.config.provider == "faiss" and self.config.persist_directory:
+            directory = Path(self.config.persist_directory)
+            return sorted(path.stem for path in directory.glob("*.faiss")) if directory.is_dir() else []
+        return []
+
+    def drop(self) -> None:
+        """Delete this collection and everything in it (Qdrant collection, FAISS files)."""
+        name = self.config.collection_name
+        if self.config.provider == "qdrant":
+            client = (self._client_owner or self).store.client
+            if client.collection_exists(name):
+                client.delete_collection(name)
+        elif self.config.provider == "faiss":
+            if self.config.persist_directory:
+                for suffix in (".faiss", ".pkl"):
+                    (Path(self.config.persist_directory) / f"{name}{suffix}").unlink(missing_ok=True)
+        elif self._store is not None or self.config.provider == "chroma":
+            self.store.delete_collection()
+        self._store = None
+
     def close(self) -> None:
         """Release the backend (an embedded Qdrant store locks its directory)."""
         client = getattr(self._store, "client", None)

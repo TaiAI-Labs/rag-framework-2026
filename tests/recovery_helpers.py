@@ -1,7 +1,15 @@
 """Shared recovery test fixtures; import through the tests package."""
+import os
 import sqlite3
 
+import pytest
+
 from src.core.disaster_recovery import JOBS, JOURNAL, LOCK
+
+
+requires_posix = pytest.mark.skipif(
+    os.name != "posix", reason="Offline backups require POSIX file leases and owner-only permissions"
+)
 
 
 def state(root):
