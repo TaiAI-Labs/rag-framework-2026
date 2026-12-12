@@ -131,6 +131,9 @@ def main():
             if size == 100000:
                 from scripts.packed_latency import validate_profile
                 validate_profile(row["latency"])
+                if os.getenv("RAG_PAIRED_CPU") == "1":
+                    from scripts.packed_server_state import validate_state
+                    validate_state(row["server_state"])
         result["comparison"] = compare(rows, size)
         result["passed"] = True
         print(json.dumps(result["comparison"], allow_nan=False))

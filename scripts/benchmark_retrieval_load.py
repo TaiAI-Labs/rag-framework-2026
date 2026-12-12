@@ -174,9 +174,13 @@ def worker(mode, size, *, resource_arm=None, paired_engine=None):
         document_cache = settings["document_cache"]
         guarded = True
 
+    monitor = None
+
     def measure(phase):
         if resource_arm is not None or paired_engine is not None:
             phases.append(snapshot(phase))
+        if monitor is not None:
+            monitor.sample(phase)
 
     measure("start")
     os.environ["RAG_BM25_ENGINE"] = engine
@@ -217,6 +221,9 @@ def worker(mode, size, *, resource_arm=None, paired_engine=None):
     client = store.store.client
     with worker_lifecycle(store, client, name) as lifecycle:
         measure("corpus_ready")
+        if paired_engine is not None and size == 100000 and os.getenv("RAG_PAIRED_CPU") == "1":
+            from scripts.packed_server_state import ServerState
+            monitor = ServerState(client, name)
         start = time.perf_counter()
         for offset in range(0, size, 512):
             batch = docs[offset:offset+512]
@@ -279,7 +286,9 @@ def worker(mode, size, *, resource_arm=None, paired_engine=None):
             if size == 100000:
                 from scripts.packed_latency import profile
                 lifecycle["phase"] = "20_worker_attribution"
-                report["latency"] = profile(retriever, cases, client, run_level)
+                report["latency"] = profile(retriever, cases, client, run_level, monitor)
+                if monitor is not None:
+                    report["server_state"] = monitor.report
             lifecycle["phase"] = "paired_parity_and_refresh"
             report["probe"] = probe(retriever, cases, docs, store, manager, client, name)
         lifecycle["report"] = report

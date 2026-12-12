@@ -78,11 +78,15 @@ def instrument(retriever, client):
         yield samples
 
 
-def profile(retriever, cases, client, run_level):
+def profile(retriever, cases, client, run_level, monitor=None):
     results = []
-    for _ in range(ROUNDS):
+    for repeat in range(ROUNDS):
         with instrument(retriever, client) as samples:
+            if monitor is not None:
+                monitor.begin()
             level = run_level(retriever, cases, 20)
+        if monitor is not None:
+            monitor.sample(f"profile_{repeat+1}")
         results.append({"level": level, "timing": summarize(samples)})
     return results
 
