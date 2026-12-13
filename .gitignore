@@ -119,6 +119,9 @@ evals/*/runs/
 # Chat logs and exports
 Nâng cấp RAG _ Claude_*.txt
 
+# Private review material, including source PDFs and independent annotations
+/Kho sách mẫu/
+
 # Durable local ingestion state (contains document names)
 data/ingest-jobs.json
 
