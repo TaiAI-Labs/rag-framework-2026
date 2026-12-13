@@ -12,6 +12,7 @@ kỹ thuật mới khi số đo cho thấy cần.
 | 3 | Hợp nhất pipeline generation | 3–4 ngày | ✅ Hoàn thành (cache theo filter dời sang GĐ 4) |
 | 4 | API & vận hành | 2–3 ngày | ✅ Hoàn thành (chưa thử với server Langfuse thật) |
 | 5 | Nâng cao (tùy chọn, theo số đo) | — | ✅ Hoàn thành các mục đã chọn (catalog LLM, cổng chất lượng CI, thẻ truyện bật mặc định; BGE-M3 sparse đã thử, không dùng; GraphRAG đã đo xong, giữ tắt mặc định; xoá/liệt kê tài liệu, ingest không chặn query) |
+| 6 | Mở rộng theo các hướng RAG mới, RAG đa chức năng | — | 🔄 Đang làm (MCP server, hội thoại nhiều lượt, nhiều kho tri thức xong; late chunking đã đo, giữ tắt; tách câu hỏi: không làm; PPR tạm gác) |
 
 ---
 
@@ -601,6 +602,139 @@ Qdrant, parent context, hybrid + rerank (fp32), `query_rewrite="auto"`,
         không có quyền bấm (HTTP 403, cần quyền admin). CI thường (`ci.yml`) đã chạy
         xanh trên `master`.
 
+## Giai đoạn 6: Mở rộng theo các hướng RAG mới
+
+Chủ dự án chọn ngày 15/10/2026, làm theo thứ tự: (1) RAG qua MCP server, (2) late
+chunking với bge-m3, (3) tách câu hỏi nhiều bước cho `motif` và `multi_source`, (4) PPR
+kiểu HippoRAG 2 trên graph sẵn có. Không làm lại các kỹ thuật đã có trong repo (Self-RAG,
+CRAG, HyDE, HyPE, multi-query/RRF, Adaptive, Agentic, GraphRAG, nén ngữ cảnh, thẻ tài liệu).
+
+- [x] **RAG qua MCP server** (15/10/2026; `src/mcp_server.py`, extra `mcp`).
+      - **Công cụ:** `search` (hybrid + reranker như `retrieve()`, có thẻ tài liệu và ngữ
+        cảnh graph khi chúng lọt top k, nhận `filter`), `list_documents` (kèm thẻ khi
+        `include_cards=true`), `read_document` (toàn văn theo trang). `add_documents` và
+        `delete_documents` chỉ có khi chạy `--allow-write`; `add_documents` chỉ đọc file
+        nằm trong `--ingest-root`, kể cả qua link.
+      - **Không gọi LLM khi tìm kiếm:** agent gọi công cụ (Claude Code...) tự viết câu trả
+        lời, đúng quyết định "model nào gọi RAG thì model đó trả lời". Vì vậy server không
+        viết lại câu gõ không dấu; hướng dẫn của server yêu cầu agent gõ có dấu, và hỏi lại
+        bằng vài cách diễn đạt hoặc đọc thẻ khi câu hỏi trải trên nhiều tài liệu.
+      - **`read_document`** dựng toàn văn từ các đoạn cha đã index. Chunk mới lưu thêm
+        `parent_start_index` (`start_index` của chunk con chỉ là vị trí trong đoạn cha), nên
+        các đoạn được đặt lại đúng vị trí. Index cũ không có trường này thì ghép theo phần
+        chồng lấn của splitter (từ 8 ký tự trở lên). Trên bộ truyện thật, `tam_cam.md` dựng
+        lại khớp từng ký tự với file gốc.
+      - API và MCP server dựng pipeline từ cùng `pipeline_settings()`; thêm
+        `EMBEDDING_DEVICE` (đặt bge-m3 lên CPU khi GPU 4 GB không chứa nổi cả reranker).
+      - **Lỗi gặp trên Windows:** import torch trong luồng nạp nền, trong lúc transport stdio
+        của mcp 1.x đang chờ đọc stdin, làm server treo. Nay pipeline được import trước khi
+        phục vụ, chỉ việc nạp model chạy nền; `initialize` mất khoảng 10 s.
+      - **Kiểm chứng:** 331 test pass (15 test mới, gọi qua client MCP thật trong bộ nhớ, chạy
+        với mcp 2.3 trong `.venv` và mcp 1.26 ở Python hệ thống), ruff sạch. Chạy thật qua
+        stdio (mcp 1.26, bge-m3 trên CPU, reranker trên GPU, Qdrant nhúng): index 10 truyện
+        (211 chunk) mất 160 s, `search` 0,5–1,0 s, khởi động lại khôi phục đủ 211 chunk,
+        không có `--allow-write` thì không thấy công cụ ghi.
+      - **Chưa kiểm chứng:** Claude Code thật kết nối qua `claude mcp add`, transport HTTP với
+        model thật, mcp 2.x qua stdio với model thật. Chưa đo chất lượng câu trả lời qua MCP:
+        agent tự quyết định gọi bao nhiêu lần, nên phép đo hiện có không áp dụng được.
+- [x] **Late chunking: đã đo, giữ tắt mặc định** (15/10/2026; `src/core/late_chunking.py`,
+      `use_late_chunking`, `ENABLE_LATE_CHUNKING=false`).
+      - **Cách làm:** lúc index, bge-m3 đọc cả tài liệu (cửa sổ chồng nhau khi dài hơn
+        `late_chunking_max_tokens`), vector của mỗi chunk là trung bình các vector token của
+        nó. Vị trí chunk lấy từ `parent_start_index` + `start_index` và được đối chiếu với
+        văn bản; chunk không khớp (contextual chunking viết lại) thì embed riêng. Không gọi
+        LLM; câu hỏi vẫn embed như cũ. `VectorStoreManager.add_documents(vectors=...)` nhận
+        vector tính sẵn (FAISS, Qdrant). `late_chunking_chunk_weight` trộn thêm vector của
+        chunk đọc riêng.
+      - **Đo** (`scripts/eval.py retrieval --vector-store qdrant --device cpu`, không LLM;
+        chạy lại baseline trước, số trùng khớp Giai đoạn 2). `evidence_recall` @5:
+
+        | Cấu hình | vector | hybrid | hybrid + rerank (mặc định) | index |
+        |----------|------:|------:|------:|------:|
+        | Không late chunking | 0,907 | 0,909 | **0,941** | 28 s |
+        | Late chunking thuần, cả tài liệu | 0,731 | 0,846 | 0,907 | 23 s |
+        | 0,5 chunk riêng + 0,5 late, cả tài liệu | 0,916 | 0,920 | 0,936 | 49 s |
+        | 0,7 chunk riêng + 0,3 late, cửa sổ 512 token | 0,925 | 0,918 | 0,942 | 49 s |
+
+      - **Vì sao late chunking thuần tệ hơn:** script đo ngoài repo (chỉ `vector` và
+        `hybrid`, không reranker) tách hai yếu tố. Đổi CLS sang trung bình token mà không thêm
+        ngữ cảnh chỉ mất 0,023 (`vector` 0,907 → 0,884). Ngữ cảnh cả tài liệu mất thêm 0,15:
+        mọi chunk trong một truyện trở nên giống nhau, nên kết quả dồn về đúng truyện
+        (`precision_at_k` 0,77 → 0,84) nhưng trượt đúng đoạn (19 câu tệ đi, 3 câu tốt lên).
+        Thu hẹp ngữ cảnh giảm thiệt hại (512 token: 0,821; 256 token: 0,871) nhưng vẫn
+        dưới mức không dùng. bge-m3 được huấn luyện với pooling CLS trên từng đoạn, không
+        phải cho late chunking.
+      - **Trộn với vector của chunk đọc riêng** giúp vài câu nhiều truyện khi chưa rerank
+        (q059, q070, q071, q072, q078); cấu hình 0,7/512 không làm câu nào tệ đi, cấu hình
+        0,5 làm q077 tệ đi ở `vector` (0,67 → 0,33). Sau reranker thì hết
+        lợi: cấu hình tốt nhất được q059 (0,67 → 1,0) nhưng mất q071 (0,25 → 0), tổng
+        0,941 → 0,942. Trọng số được chọn sau khi xem kết quả trên chính bộ này.
+      - **Kết luận: giữ tắt mặc định.** Không có lợi khi có reranker, thời gian index gấp
+        đôi. Khi bật, mặc định là cấu hình đo tốt nhất với bge-m3 (512 token, trọng số 0,7),
+        để không tụt như late chunking thuần. Có thể đáng thử khi không dùng reranker (bước
+        lấy ứng viên +0,009 đến +0,018) hoặc với model được huấn luyện cho late chunking
+        (ví dụ jina-embeddings-v3, giấy phép CC BY-NC, khoảng 2,3 GB, chưa thử).
+      - Báo cáo: `baselines/retrieval_late_chunking.json` (cấu hình mặc định khi bật).
+        Kiểm chứng: 350 test pass (20 test late chunking, gồm adapter sentence-transformers
+        chạy với torch ở Python hệ thống), ruff sạch.
+- [ ] ~~Tách câu hỏi nhiều bước~~: **không làm** (chủ dự án quyết ngày 15/10/2026).
+- [ ] PPR kiểu HippoRAG 2 trên graph thực thể (tạm gác ngày 15/10/2026: ưu tiên các tính
+      năng RAG phổ thông còn thiếu bên dưới).
+
+### RAG phổ thông: tính năng còn thiếu
+
+Chủ dự án muốn RAG đa chức năng, không chỉ cho truyện (15/10/2026). Phần lõi tìm kiếm và trả
+lời đã có số đo; còn thiếu chủ yếu ở cách người dùng dùng nó. Thứ tự ưu tiên đề xuất:
+
+- [x] **Hội thoại nhiều lượt** (15/10/2026; `src/rag/conversation.py`, API `/chat`).
+      - **Cách làm:** câu hỏi nối tiếp được LLM viết lại thành câu hỏi độc lập từ tối đa
+        `CHAT_HISTORY_TURNS` lượt gần nhất (câu trả lời cũ cắt còn 400 ký tự), rồi đi qua
+        đúng pipeline của `/query`: tìm kiếm, reranker, thẻ truyện, prompt trả lời, trích
+        nguồn. Câu hỏi đầu tiên không tốn lời gọi nào; mỗi câu nối tiếp thêm 1 lời gọi. Câu
+        viết lại đã có dấu nên không viết lại lần nữa cho câu gõ không dấu. Lời gọi lỗi
+        hoặc câu trả về dùng không được (rỗng, dài bất thường) thì tìm theo nguyên văn.
+      - **Không dán lịch sử vào câu truy vấn hay prompt trả lời.** `ConversationalRAG` cũ dán
+        cả hội thoại vào câu truy vấn, nên BM25, embedding và reranker tìm theo cả đoạn hội
+        thoại; nay nó cũng viết lại câu hỏi. Prompt trả lời giữ như `/query`, nên các số đo
+        câu trả lời vẫn áp dụng, và thông tin chỉ lấy từ ngữ cảnh truy xuất.
+      - **Phiên:** trong bộ nhớ (hết hạn sau `CHAT_SESSION_TTL` giây không dùng; quá
+        `CHAT_MAX_SESSIONS` thì phiên lâu không dùng nhất bị bỏ), lưu thêm mỗi phiên một file
+        JSON nếu đặt `CHAT_SESSIONS_DIR`. Khi bật API key, phiên thuộc về key đã tạo nó (lưu
+        hash, không lưu key); key khác đọc, hỏi tiếp hay xoá đều nhận 404.
+      - **API:** `POST /chat`, `POST /chat/stream`, `GET /chat/{id}`, `DELETE /chat/{id}`.
+      - **Kiểm chứng:** 16 test (viết lại câu hỏi, phiên, chủ phiên, lưu đĩa, API, stream),
+        tổng 366 test pass, ruff sạch.
+      - **Hạn chế:** chưa đo chất lượng viết lại câu hỏi bằng model thật (cần bộ câu hỏi nối
+        tiếp và đo bằng AgentLLM). Yêu cầu về chính hội thoại ("tóm tắt ngắn lại câu trả lời
+        trước") không được hỗ trợ: mỗi lượt đều tìm trong tài liệu. Phiên nằm trong bộ nhớ
+        của một process, như các phần khác của API.
+- [x] **Nhiều kho tri thức, phân quyền theo kho** (15/10/2026; `src/rag/knowledge_bases.py`).
+      - **Mỗi kho là một collection riêng** (`<collection>--<tên>`, cùng collection thẻ và
+        graph của nó), không phải nhãn metadata cộng filter: một câu hỏi không thể chạm tài
+        liệu kho khác dù filter có lỗi, BM25 đếm từ trong kho của mình, và kho mặc định vẫn
+        là collection cũ nên dữ liệu đã index không phải chuyển đổi.
+      - **Dùng chung model:** các kho dùng một model embedding, một reranker (nạp một lần,
+        kể cả khi kho mặc định còn rỗng), một LLM và một client Qdrant (Qdrant nhúng chỉ
+        cho một client mỗi thư mục). Thêm kho chỉ tốn chunk và BM25 của nó. `AdvancedRAG`
+        nhận `vector_store` và `llm` dùng chung.
+      - **Vòng đời:** ghi vào tên mới thì tạo kho; đọc tên chưa có thì 404, không tạo. Sau khi
+        khởi động lại, kho được tìm lại từ collection Qdrant hoặc file index FAISS. Xoá kho
+        xoá cả collection chunk, thẻ, graph.
+      - **API:** trường `kb` cho `/query`, `/query/stream`, `/chat`, `/documents`; form field
+        cho `/ingest`; tham số cho `/search`, `GET /documents`. `GET /kbs`, `DELETE /kbs/{tên}`
+        (kho mặc định không xoá được). MCP server: `--kb`.
+      - **Phân quyền theo kho:** `KB_ACCESS=key-hr=hr;key-admin=*`. Có `KB_ACCESS` thì key
+        không có tên trong đó chỉ dùng kho mặc định; kho không được phép trả 404 như kho không
+        tồn tại. Tài liệu cần quyền khác nhau thì để ở kho khác nhau; chưa có phân quyền tới
+        từng tài liệu trong một kho.
+      - **Kiểm chứng:** 13 test (FAISS và Qdrant nhúng: cách ly, dùng chung model/client,
+        tìm lại sau restart, xoá kho cùng thẻ, reranker nạp một lần, API, quyền theo key),
+        tổng 379 test pass, ruff sạch. Chạy thật qua API với bge-m3 và reranker thật, Qdrant
+        nhúng, hai kho: reranker nạp một lần, mỗi kho chỉ trả tài liệu của nó, xoá kho được.
+- [ ] **Nạp từ URL/web, Excel, PowerPoint;** kết nối Drive/Notion.
+- [ ] **Chống prompt injection trong tài liệu, thu phản hồi người dùng (👍/👎).**
+- [ ] Chạy nhiều worker (BM25, job và phiên chat đang nằm trong bộ nhớ của một process).
+
 ## Quyết định đã chốt
 1. Mục đích dùng ưu tiên: **truyện cổ tích/sáng tác** (10/2026).
 2. LLM đo đánh giá: **model đang gọi RAG** (AgentLLM), không dùng model khác (10/2026).
@@ -610,4 +744,7 @@ Qdrant, parent context, hybrid + rerank (fp32), `query_rewrite="auto"`,
 5. Phạm vi: **chỉ nâng cấp code**; bộ truyện cổ tích chỉ là dữ liệu đo. Ưu tiên phép đo
    không cần LLM; phép đo câu trả lời chỉ chạy khi thật cần và giới hạn ở các câu bị
    ảnh hưởng (06/10/2026).
+6. Giai đoạn 6 mở rộng theo các hướng RAG mới: MCP server, late chunking (tùy chọn, tắt
+   mặc định), PPR kiểu HippoRAG 2; bỏ hướng tách câu hỏi nhiều bước (15/10/2026). Hướng
+   chung: RAG đa chức năng, không chỉ cho truyện.
 

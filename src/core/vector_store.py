@@ -25,6 +25,7 @@ Usage:
     results = store.similarity_search("query", k=5, filter={"source_root": "..."})
 """
 
+import logging
 import os
 import uuid
 from pathlib import Path
@@ -32,6 +33,8 @@ from typing import List, Optional, Dict, Any
 from dataclasses import dataclass, field
 
 from langchain_core.documents import Document
+
+logger = logging.getLogger(__name__)
 
 # Namespace for mapping arbitrary document ids to the UUIDs Qdrant requires.
 QDRANT_ID_NAMESPACE = uuid.UUID("6f1d3c1e-7a51-4c55-9b0a-2f4d1b9e8c11")
@@ -280,7 +283,8 @@ class VectorStoreManager:
     def add_documents(
         self,
         documents: List[Document],
-        ids: Optional[List[str]] = None
+        ids: Optional[List[str]] = None,
+        vectors: Optional[List[List[float]]] = None,
     ) -> List[str]:
         """
         Add (or replace) documents in the vector store.
@@ -288,47 +292,100 @@ class VectorStoreManager:
         Args:
             documents: List of Document objects
             ids: Optional list of document IDs; an existing ID is overwritten
+            vectors: Their embeddings, already computed (late chunking), one
+                per document; FAISS and Qdrant only, other stores embed the
+                text again
 
         Returns:
             List of document IDs
         """
         if not documents:
             return []
+        if vectors is not None:
+            if len(vectors) != len(documents):
+                raise ValueError(f"{len(vectors)} vectors for {len(documents)} documents")
+            if self.config.provider not in ("faiss", "qdrant"):
+                logger.warning(f"{self.config.provider} takes no precomputed vectors: embedding the texts")
+                vectors = None
         if self.config.provider == "faiss":
-            return self._add_to_faiss(documents, ids)
+            return self._add_to_faiss(documents, ids, vectors)
         if self.config.provider == "qdrant":
             point_ids = [qdrant_point_id(i) for i in ids] if ids else [str(uuid.uuid4()) for _ in documents]
             if self._journal is not None:
                 self._journal.before_points(self, ids=point_ids)
-            self.store.add_documents(documents, ids=point_ids, wait=True)
+            if vectors is None:
+                self.store.add_documents(documents, ids=point_ids, wait=True)
+            else:
+                point_ids = self._upsert_qdrant_vectors(documents, point_ids, vectors)
             return ids or point_ids
         return self.store.add_documents(documents, ids=ids)
+
+    def _upsert_qdrant_vectors(
+        self,
+        documents: List[Document],
+        point_ids: Optional[List[str]],
+        vectors: List[List[float]],
+        batch_size: int = 64,
+    ) -> List[str]:
+        """Write points with given vectors, in the payload layout langchain-qdrant reads."""
+        from qdrant_client import models
+
+        store = self.store
+        point_ids = point_ids or [uuid.uuid4().hex for _ in documents]
+        payloads = store._build_payloads(
+            [doc.page_content for doc in documents],
+            [doc.metadata for doc in documents],
+            store.content_payload_key,
+            store.metadata_payload_key,
+        )
+        for start in range(0, len(documents), batch_size):
+            stop = start + batch_size
+            store.client.upsert(
+                collection_name=store.collection_name,
+                points=[
+                    models.PointStruct(id=point_id, vector={store.vector_name: vector}, payload=payload)
+                    for point_id, vector, payload in zip(
+                        point_ids[start:stop], vectors[start:stop], payloads[start:stop]
+                    )
+                ],
+                wait=True,
+            )
+        return point_ids
 
     def _add_to_faiss(
         self,
         documents: List[Document],
-        ids: Optional[List[str]] = None
+        ids: Optional[List[str]] = None,
+        vectors: Optional[List[List[float]]] = None,
     ) -> List[str]:
         """Add documents to FAISS, overwriting documents that reuse an ID."""
         from langchain_community.vectorstores import FAISS
 
         ids = list(ids) if ids else [str(uuid.uuid4()) for _ in documents]
+        texts = [doc.page_content for doc in documents]
+        metadatas = [doc.metadata for doc in documents]
         if self.store is None:
-            self._store = FAISS.from_documents(documents, self.embeddings.embeddings, ids=ids)
+            if vectors is None:
+                self._store = FAISS.from_documents(documents, self.embeddings.embeddings, ids=ids)
+            else:
+                self._store = FAISS.from_embeddings(
+                    list(zip(texts, vectors)), self.embeddings.embeddings, metadatas=metadatas, ids=ids,
+                )
         else:
             existing = set(self._store.index_to_docstore_id.values())
             # Compute embeddings before deleting existing IDs; provider failure
             # must not destroy a valid earlier version.
             replaced = [doc_id for doc_id in ids if doc_id in existing]
-            texts = [doc.page_content for doc in documents]
-            vectors = self.embeddings.embeddings.embed_documents(texts)
+            if vectors is None:
+                vectors = self.embeddings.embeddings.embed_documents(texts)
             if len(vectors) != len(documents):
                 raise RuntimeError("Embedding count mismatch")
             if replaced:
                 self._store.delete(replaced)
             self._store.add_embeddings(
                 list(zip(texts, vectors)),
-                metadatas=[doc.metadata for doc in documents], ids=ids,
+                metadatas=metadatas,
+                ids=ids,
             )
         return ids
 

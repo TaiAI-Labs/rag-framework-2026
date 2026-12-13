@@ -60,6 +60,9 @@ subject to the selected provider's retention and privacy policy.
 # Default embedding settings
 DEFAULT_EMBEDDING_PROVIDER=huggingface
 DEFAULT_EMBEDDING_MODEL=BAAI/bge-m3
+# Device for local embedding models (cpu, cuda, mps; default: cuda when available).
+# On a 4 GB GPU bge-m3 and the reranker do not fit together: put embeddings on cpu.
+# EMBEDDING_DEVICE=cpu
 
 # Cross-encoder the API reranks with (ENABLE_RERANKING=true)
 DEFAULT_RERANKER_MODEL=AITeamVN/Vietnamese_Reranker
@@ -99,6 +102,9 @@ ENABLE_RERANKING=true
 ENABLE_PARENT_CONTEXT=true   # return parent chunks (about 2x context, much better recall)
 ENABLE_DOCUMENT_CARDS=true  # one LLM card per document at ingest, for questions across documents
 ENABLE_GRAPH=false          # knowledge graph + community reports at ingest (GraphRAG, "graph" extra)
+ENABLE_LATE_CHUNKING=false  # chunk vectors read within the whole document (local models; index again after changing)
+# LATE_CHUNKING_MAX_TOKENS=512     # tokens read at once (0: the model's limit)
+# LATE_CHUNKING_CHUNK_WEIGHT=0.7   # share of each chunk read alone (0: pure late chunking)
 ```
 
 ### Knowledge bases
