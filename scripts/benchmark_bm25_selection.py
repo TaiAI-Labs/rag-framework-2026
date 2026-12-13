@@ -7,7 +7,6 @@ Only the metadata scan varies. The application does not import this module.
 import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from functools import partial
 from hashlib import sha256
 from itertools import permutations
 import json
@@ -27,16 +26,16 @@ from scripts.packed_server_probe import score_digest
 from src.core.adaptive_hybrid import plan_hybrid
 from src.core.compact_bm25 import CompactBM25
 from src.core.packed_bm25 import PackedBM25
-from src.core.retriever import RetrieverManager, _metadata_matches
+from src.core.retriever import RetrieverManager, _scan_bm25, _scan_single_filter
 from src.core.vector_store import metadata_matches
 
 
-def scan(docs, scores, order, depth, where, matches=_metadata_matches):
-    """Original hybrid_search loop, with the current matcher as the control."""
+def direct(docs, scores, order, depth, where):
+    """Intermediate control using the shared matcher without a per-row import."""
     rows = []
     for i in order:
         doc = docs[i]
-        if where and not matches(doc.metadata, where):
+        if where and not metadata_matches(doc.metadata, where):
             continue
         rows.append((doc, scores[i]))
         if len(rows) == depth:
@@ -44,28 +43,7 @@ def scan(docs, scores, order, depth, where, matches=_metadata_matches):
     return rows
 
 
-direct = partial(scan, matches=metadata_matches)
-
-
-def single(docs, scores, order, depth, where):
-    """Resolve a single equality once. Read live metadata for every document."""
-    if type(where) is not dict or len(where) != 1:
-        return direct(docs, scores, order, depth, where)
-    key, expected = next(iter(where.items()))
-    if isinstance(expected, (list, tuple, set)):
-        return direct(docs, scores, order, depth, where)
-    rows = []
-    for i in order:
-        doc = docs[i]
-        if (doc.metadata or {}).get(key) != expected:
-            continue
-        rows.append((doc, scores[i]))
-        if len(rows) == depth:
-            break
-    return rows
-
-
-SCANS = {"current": scan, "direct": direct, "single": single}
+SCANS = {"current": _scan_bm25, "direct": direct, "single": _scan_single_filter}
 LEVELS = (1, 5, 10, 20)
 DEPTHS = {"short": 8, "lexical": 10, "balanced": 10, "broad": 15}
 

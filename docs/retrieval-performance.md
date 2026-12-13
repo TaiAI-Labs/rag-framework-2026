@@ -1,5 +1,49 @@
 # Retrieval Performance Engine 2.0 — candidate phase 1
 
+## Experimental single-field BM25 filter
+
+Set `RAG_BM25_SINGLE_FILTER=on` before constructing a retriever to test this
+scan with any BM25 engine. The default is `off`. Restart the process to change
+the setting consistently across active knowledge bases.
+
+The scan reads one key and one scalar value from a plain filter dictionary
+once per query, then compares them against current document metadata. It
+accepts strings, integers, booleans and floats. Other filters keep the shared
+matcher, including lists, tuples, sets, multiple keys and `None`. The vector
+store still receives the original filter and applies its own type restrictions.
+The scan holds no metadata index or query cache.
+
+Both paths rank the full BM25 score array before filtering. Sorting a subset
+can change the documents selected at a tied cutoff even when the first result
+is identical. Parity is checked against the full sort on the same NumPy
+runtime. The experiment makes no cross-platform tie-order guarantee.
+
+Run the offline diagnostic from the repository root in separate processes.
+
+```sh
+python -m scripts.benchmark_bm25_selection --documents 10000 --engine compact --out compact-10k.json
+python -m scripts.benchmark_bm25_selection --documents 10000 --engine packed --out packed-10k.json
+python -m scripts.benchmark_bm25_selection --documents 100000 --engine compact --out compact-100k.json
+python -m scripts.benchmark_bm25_selection --documents 100000 --engine packed --out packed-100k.json
+```
+
+Each run checks 80 synthetic queries across four routes before and after
+adding a document. Compare `before`, `after`, `coverage` and `after_refresh`
+between engines at the same size. Each timed pass checks all 860 ordered
+candidates against a mask of the global permutation. `current` and `single`
+use the runtime scans. The intermediate `direct` control uses the shared
+matcher without importing it inside each iteration. Each worker level runs
+the six possible orders of the three scans.
+
+The timer starts after scoring and stops before vector search. Per-query
+timings exclude executor queue time. Batch wall time and process CPU include
+executor setup and shutdown. Windows CPU counters may round short batches
+to zero. Report P95 per pass and keep these results separate from server
+latency and quality measurements. No timing threshold or default changes
+are implied by a completed report.
+
+## Original postings candidate
+
 The default remains legacy BM25. Set RAG_BM25_ENGINE=postings to opt in when constructing a retriever (process environment; restart when changing). The candidate inherits rank_bm25's corpus statistics and IDF, builds postings and scores only matching documents for each query token, then returns a dense array in original document order. Full legacy argsort, filtering, vector search, normalization, hybrid fusion and reranking remain intact. Preserve repeated query terms, negative IDF and tie behavior. Zero explicit hybrid weights now respect zero rather than silently substituting defaults; no change to default weighting. Tokenless lexical corpora fall back to vector retrieval.
 
 On AdvancedRAG refresh the previous token cache is passed to the new retriever under its existing mutation lock. Reuse exact text tokens, including folded Vietnamese tokens; deleted texts are dropped from the current cache. Metadata is taken from current documents. Both corpus statistics and postings are rebuilt for correctness, so this is incremental tokenization, NOT fully incremental BM25 index updates. No persistent/shared cache; the cache and additional postings increase memory, and full refresh is still O(corpus). Empty corpus clears the retriever. Recovery rebuilds from authoritative vector documents. Tokenizer configuration must stay fixed within a process.

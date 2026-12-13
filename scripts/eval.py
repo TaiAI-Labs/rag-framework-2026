@@ -229,6 +229,7 @@ def pipeline_settings(args, rag, index_seconds: float) -> dict:
         "index_seconds": round(index_seconds, 2),
         "transaction_journal": bool(getattr(args, "transaction_journal", None)),
         "bm25_engine": getattr(retriever, "_bm25_engine", "legacy"),
+        "bm25_single_filter": getattr(retriever, "_bm25_single_filter", "off"),
         "adaptive_hybrid": getattr(retriever, "_adaptive_hybrid", "off"),
     }
 

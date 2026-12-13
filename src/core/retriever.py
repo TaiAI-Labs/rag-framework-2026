@@ -55,6 +55,39 @@ def _metadata_matches(metadata: Dict[str, Any], filter: Dict[str, Any]) -> bool:
     return metadata_matches(metadata, filter)
 
 
+def _scan_bm25(docs, scores, order, depth, where):
+    """Take the first matching documents in the full BM25 ordering."""
+    rows = []
+    for i in order:
+        doc = docs[i]
+        if where and not _metadata_matches(doc.metadata, where):
+            continue
+        rows.append((doc, scores[i]))
+        if len(rows) == depth:
+            break
+    return rows
+
+
+def _scan_single_filter(docs, scores, order, depth, where):
+    """Resolve one equality once per request. Metadata stays live across reads."""
+    if type(where) is not dict or len(where) != 1:
+        return _scan_bm25(docs, scores, order, depth, where)
+    key, expected = next(iter(where.items()))
+    # Limit the shortcut to plain scalar equality. Membership, compound
+    # filters and custom objects retain the shared metadata matcher.
+    if type(expected) not in (str, int, bool, float):
+        return _scan_bm25(docs, scores, order, depth, where)
+    rows = []
+    for i in order:
+        doc = docs[i]
+        if (doc.metadata or {}).get(key) != expected:
+            continue
+        rows.append((doc, scores[i]))
+        if len(rows) == depth:
+            break
+    return rows
+
+
 @dataclass
 class RetrieverConfig:
     """Configuration for retriever."""
@@ -177,6 +210,9 @@ class RetrieverManager:
         self._adaptive_hybrid = os.getenv("RAG_ADAPTIVE_HYBRID", "off").strip().lower()
         if self._adaptive_hybrid not in ("on", "off"):
             raise ValueError("RAG_ADAPTIVE_HYBRID must be on or off")
+        self._bm25_single_filter = os.getenv("RAG_BM25_SINGLE_FILTER", "off").strip().lower()
+        if self._bm25_single_filter not in ("on", "off"):
+            raise ValueError("RAG_BM25_SINGLE_FILTER must be on or off")
         self._bm25_engine = os.getenv("RAG_BM25_ENGINE", "legacy").strip().lower()
         if self._bm25_engine not in ("legacy", "postings", "compact", "compact_prefix", "packed"):
             raise ValueError("RAG_BM25_ENGINE must be legacy, postings, compact, compact_prefix or packed")
@@ -414,14 +450,11 @@ class RetrieverManager:
         # BM25 search with Vietnamese-aware tokenization; the metadata filter
         # applies here too, not only to the vector side.
         bm25_scores = self._bm25_scores(query)
-        bm25_results = []
-        for i in np.argsort(bm25_scores)[::-1]:
-            doc = self._bm25_docs[i]
-            if filter and not _metadata_matches(doc.metadata, filter):
-                continue
-            bm25_results.append((doc, bm25_scores[i]))
-            if len(bm25_results) == candidate_k:
-                break
+        # Sorting a filtered subset can select different documents at tied scores.
+        scan = _scan_single_filter if self._bm25_single_filter == "on" else _scan_bm25
+        bm25_results = scan(
+            self._bm25_docs, bm25_scores, np.argsort(bm25_scores)[::-1], candidate_k, filter
+        )
 
         # Vector search
         vector_results = self.vector_store.similarity_search_with_score(

@@ -78,8 +78,10 @@ def test_rejected_folded_index_never_publishes_partial_state(monkeypatch):
 
 
 @pytest.mark.skipif(not HAS_QDRANT, reason="requires embedded Qdrant")
-def test_packed_named_kb_failed_refresh_and_restart(monkeypatch, tmp_path):
+@pytest.mark.parametrize("single_filter", ["off", "on"])
+def test_packed_named_kb_failed_refresh_and_restart(monkeypatch, tmp_path, single_filter):
     monkeypatch.setenv("RAG_BM25_ENGINE", "packed")
+    monkeypatch.setenv("RAG_BM25_SINGLE_FILTER", single_filter)
 
     def open_store():
         return default_pipeline(monkeypatch, tmp_path, "qdrant",
@@ -104,6 +106,9 @@ def test_packed_named_kb_failed_refresh_and_restart(monkeypatch, tmp_path):
         assert not hr.index_recovery_required
         assert hr.num_chunks == 1
         assert {d.metadata["source"] for d in hr.vector_store.get_all_documents()} == {"policy"}
+        assert hr._retriever._bm25_single_filter == single_filter
+        assert hr.retrieve("nghi phep", filter={"source": "policy"})
+        assert not hr.retrieve("nghi phep", filter={"source": "rejected"})
         np.testing.assert_array_equal(hr._retriever._bm25_scores("nghi phep"), before)
         np.testing.assert_array_equal(prior._bm25_scores("nghi phep"), before)
         assert default._retriever is stable
@@ -119,6 +124,9 @@ def test_packed_named_kb_failed_refresh_and_restart(monkeypatch, tmp_path):
     hr = KnowledgeBases(default, factory).get("hr")
     try:
         assert isinstance(hr._retriever._bm25_folded, PackedBM25)
+        assert hr._retriever._bm25_single_filter == single_filter
+        assert not hr.retrieve("nghi phep", filter={"source": "policy"})
+        assert hr.retrieve("luong thang", filter={"source": "salary"})
         assert {d.metadata["source"] for d in hr.retrieve("luong thang")} == {"salary"}
         assert {d.metadata["source"] for d in default.retrieve("luong thang")} == {"story"}
         assert hr.delete_documents({"source": "salary"}) == 1
