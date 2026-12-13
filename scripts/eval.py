@@ -66,6 +66,12 @@ def parse_args(argv=None) -> argparse.Namespace:
                          help="Child chunks searched per parent returned")
         sub.add_argument("--reranker-model", default=None,
                          help="Cross-encoder to rerank with (default: the pipeline's default)")
+        sub.add_argument("--late-chunking", action="store_true",
+                         help="Embed chunks within their whole document (late chunking)")
+        sub.add_argument("--late-chunking-max-tokens", type=int, default=512,
+                         help="Tokens read at once with --late-chunking (0: the model's limit)")
+        sub.add_argument("--late-chunking-chunk-weight", type=float, default=0.7,
+                         help="Share of each chunk's own embedding in its late-chunked vector (0: pure late chunking)")
         sub.add_argument("--reranker-fp16", action="store_true",
                          help="Run the reranker in half precision on the GPU (small GPUs)")
         sub.add_argument("--cache-dir", type=Path, default=None, help="HuggingFace cache (HF_HOME)")
@@ -189,6 +195,9 @@ def build_rag(args, use_hybrid: bool, use_reranking: bool, llm_provider="openai"
         use_document_cards=getattr(args, "document_cards", False),
         max_context_cards=getattr(args, "max_context_cards", 3),
         use_graph=getattr(args, "graph", False),
+        use_late_chunking=getattr(args, "late_chunking", False),
+        late_chunking_max_tokens=getattr(args, "late_chunking_max_tokens", None) or None,
+        late_chunking_chunk_weight=getattr(args, "late_chunking_chunk_weight", 0.7),
         transaction_journal_path=str(args.transaction_journal) if getattr(args, "transaction_journal", None) else None,
     )
     if before_index:
@@ -226,6 +235,9 @@ def pipeline_settings(args, rag, index_seconds: float) -> dict:
         "graph_entities": rag.num_entities if rag.use_graph else None,
         "graph_relationships": rag._graph.num_relationships if rag.use_graph else None,
         "graph_communities": rag.num_communities if rag.use_graph else None,
+        "late_chunking": rag.use_late_chunking,
+        "late_chunking_max_tokens": rag.late_chunking_max_tokens if rag.use_late_chunking else None,
+        "late_chunking_chunk_weight": rag.late_chunking_chunk_weight if rag.use_late_chunking else None,
         "index_seconds": round(index_seconds, 2),
         "transaction_journal": bool(getattr(args, "transaction_journal", None)),
         "bm25_engine": getattr(retriever, "_bm25_engine", "legacy"),
