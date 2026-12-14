@@ -17,6 +17,23 @@ python -m scripts.book_real_suite template --input source.json --reviewer-id rea
 
 Send identical frozen bundle.json and only the corresponding blank template to each actual independent reader. Do not show predictions or the other reader's answers. Ask each to replace every empty label with important (essential to main idea), other (incidental), or uncertain (ambiguous). Do not edit IDs or digests. No automatic labels.
 
+### Optional Vietnamese offline form
+
+After `prepare`, the coordinator can generate a separate blank page for each reader in a private directory.
+
+```sh
+python -m scripts.book_real_suite form --input source.json --bundle bundle.json --reader a --out reader-a.html
+python -m scripts.book_real_suite form --input source.json --bundle bundle.json --reader b --out reader-b.html
+```
+
+The command checks the exact bytes written by `prepare`. Each page contains a file hash, a short suite digest and one reader alias. It loads the work IDs, titles, text and sentence IDs from the selected bundle only after checking its SHA-256. Regenerate both pages and the protocol files if you change the source. Keep the HTML private too. A matching file hash cannot confirm consent, source rights or the identity of a reader.
+
+Once the coordinator verifies permission and the edition, give each reader their own page and the identical frozen bundle. Use separate offline accounts or devices and private download directories. Open the HTML locally in a browser with WebCrypto. Select the bundle, review the highlighted sentence in context and use **Lưu nháp** to save a draft. Check the download before closing the page. Browser downloads inherit the destination's permissions. The page has no autosave or network requests.
+
+To continue, reopen the page, load the same bundle and choose the reader's own draft. **Xuất phiếu đủ mục** becomes available when every sentence has a label. Use the two completed exports, `reader-a-hoan-tat.json` and `reader-b-hoan-tat.json`, as `--review-a` and `--review-b` below. Preserve the originals. If the labels will serve both comparisons, freeze the compression plan and obtain agreement for both uses before review.
+
+### Assemble and score
+
 ```sh
 python -m scripts.book_real_suite assemble --input source.json --review-a a.json --review-b b.json --out reviews.json
 python -m scripts.book_real_suite score --input source.json --reviews reviews.json --out metrics.json

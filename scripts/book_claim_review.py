@@ -73,11 +73,15 @@ def load_input(source):
     return chapters, {**report, "windows": tuple(rows)}, source["work"]
 
 
-def write_private(path, result):
+def encode_private(result):
     data = json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False).encode("utf-8")
     if len(data) > MAX_INPUT_BYTES:
         raise ValueError("Review output exceeds byte budget")
-    write_bytes_private(path, data)
+    return data
+
+
+def write_private(path, result):
+    write_bytes_private(path, encode_private(result))
 
 
 def main(argv=None):

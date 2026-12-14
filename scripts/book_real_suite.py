@@ -16,14 +16,17 @@ def main(argv=None):
     prepare = commands.add_parser("prepare")
     score = commands.add_parser("score")
     template = commands.add_parser("template")
+    form = commands.add_parser("form", help="Create a blank offline form bound to the exact prepared bundle")
     assemble = commands.add_parser("assemble")
     compression_plan = commands.add_parser("compression-plan")
     compression_export = commands.add_parser("compression-export")
-    for command in (prepare, score, template, assemble, compression_plan, compression_export):
+    for command in (prepare, score, template, form, assemble, compression_plan, compression_export):
         command.add_argument("--input", type=Path, required=True)
         command.add_argument("--out", type=Path, required=True)
     score.add_argument("--reviews", type=Path, required=True)
     template.add_argument("--reviewer-id", required=True)
+    form.add_argument("--bundle", type=Path, required=True)
+    form.add_argument("--reader", choices=("a", "b"), required=True)
     for command in (assemble, compression_export):
         command.add_argument("--review-a", type=Path, required=True)
         command.add_argument("--review-b", type=Path, required=True)
@@ -42,6 +45,14 @@ def main(argv=None):
         entries.append({**row, "chapters": chapters})
     if args.command == "prepare":
         result = prepare_real_book_suite(entries)
+    elif args.command == "form":
+        from scripts.book_review_form import render_review_form
+        from src.books.private_output import write_bytes_private
+
+        page = render_review_form(entries, args.bundle, args.reader)
+        write_bytes_private(args.out, page)
+        print("Blank offline review form written locally.")
+        return
     elif args.command == "template":
         result = reviewer_template(entries, args.reviewer_id)
     elif args.command == "assemble":
