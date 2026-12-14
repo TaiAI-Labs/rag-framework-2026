@@ -1,5 +1,26 @@
 # Retrieval Performance Engine 2.0 — candidate phase 1
 
+## Experimental packed frequency cache
+
+`RAG_BM25_ENGINE=packed` opts into the packed index and its refresh cache.
+The default is `legacy`. A new generation keeps one pair of ordered frequency
+rows per distinct text. Repeated terms store their counts. Rows with all
+counts equal to one omit that tuple. A temporary pool shares at most 65,536
+distinct token strings per build, with no process-wide vocabulary. Existing
+readers keep their original rows, weights and posting buffers during refresh.
+
+The primary and accent-folded rows share storage only when the ordered
+token/count pairs agree. The two indexes can share a single instance only
+when every row is shared. This preserves first-seen IDF accumulation order.
+The IDF mapping reads a read-only float64 array using the posting ordinals.
+The per-index 256 MiB allocation check covers the main numeric buffers,
+including IDF and cursors. Python objects, tokenizers, temporary comparison
+arrays, concurrent queries and other generations also consume memory.
+Measure whole-process peak RSS separately before and during a refresh.
+
+Run `python -m pytest -q tests/test_packed_frequency_cache.py tests/test_packed_runtime.py tests/test_packed_bm25_prototype.py`
+to check exact scores, sharing, generation isolation and rollback.
+
 ## Experimental single-field BM25 filter
 
 Set `RAG_BM25_SINGLE_FILTER=on` before constructing a retriever to test this

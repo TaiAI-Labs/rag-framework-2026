@@ -272,20 +272,25 @@ class RetrieverManager:
             if self._bm25_engine in ("compact", "compact_prefix", "packed"):
                 from src.core.compact_bm25 import CompactBM25, PrefixCompactBM25, frequency_corpus
 
+                build = CompactBM25.from_frequencies
+                encode = None
+                if self._bm25_engine == "packed":
+                    from src.core.packed_bm25 import PackedBM25, packed_rows
+
+                    build = PackedBM25.from_frequencies
+                    encode = packed_rows()
                 primary, folded, cache, stats = frequency_corpus(
                     documents, self._tokenize_for_bm25, self._tokenize_folded,
-                    previous_frequency_cache)
+                    previous_frequency_cache, encode=encode)
                 if self._bm25_engine == "compact_prefix":
                     bm25 = PrefixCompactBM25.from_frequencies(primary, previous=previous_bm25) if any(primary) else None
                     bm25_folded = PrefixCompactBM25.from_frequencies(folded, previous=previous_bm25_folded) if any(folded) else None
                 else:
-                    build = CompactBM25.from_frequencies
-                    if self._bm25_engine == "packed":
-                        from src.core.packed_bm25 import PackedBM25
-
-                        build = PackedBM25.from_frequencies
                     bm25 = build(primary) if any(primary) else None
-                    bm25_folded = build(folded) if any(folded) else None
+                    if encode is not None and all(a is b for a, b in zip(primary, folded, strict=True)):
+                        bm25_folded = bm25
+                    else:
+                        bm25_folded = build(folded) if any(folded) else None
                 self._bm25_frequency_cache = cache
                 self._bm25_frequency_stats = stats
             elif self._bm25_engine == "postings":
