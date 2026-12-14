@@ -60,6 +60,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+review = ["pywin32>=306; sys_platform == 'win32'"]
 # Local HuggingFace embeddings and cross-encoder rerankers (pulls in torch).
 # Needed for the default embedding provider ("huggingface") and reranking.
 local-models = [
@@ -109,6 +110,7 @@ recovery = [
     "httpx>=0.27.0",
 ]
 dev = [
+    "pywin32>=306; sys_platform == 'win32'",
     "psutil>=5.9; sys_platform == 'win32'",
     "cryptography>=44.0.0",
     "networkx>=3.0",

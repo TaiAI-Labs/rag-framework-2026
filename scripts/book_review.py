@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from src.books.review_protocol import evaluate_review, prepare_review
+from src.books.private_output import write_bytes_private
 from src.core.book_intelligence import BookChapter
 
 
@@ -38,8 +39,8 @@ def main():
     result = (prepare_review(chapters, source["work"]) if args.command == "prepare"
               else evaluate_review(chapters, source["work"],
                                    [read_json(args.review_a), read_json(args.review_b)]))
-    with args.out.open("x", encoding="utf-8") as f:
-        json.dump(result, f, ensure_ascii=False, indent=2, allow_nan=False)
+    write_bytes_private(args.out, json.dumps(result, ensure_ascii=False, indent=2,
+                                             allow_nan=False).encode("utf-8"))
     print("Review output written locally (no source text printed).")
 
 
