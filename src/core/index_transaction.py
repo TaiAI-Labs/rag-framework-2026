@@ -106,8 +106,10 @@ class IndexJournal:
     def before_points(self, store, ids=None, selector=None):
         if not self.active:
             raise IndexRecoveryRequired("Mutation outside index transaction")
-        client = store.store.client
-        name = store.config.collection_name
+        with store.borrow_qdrant_client() as client:
+            self._capture_points(client, store.config.collection_name, ids, selector)
+
+    def _capture_points(self, client, name, ids, selector):
         if ids is not None:
             ids = list(dict.fromkeys(ids))
             for start in range(0, len(ids), 128):
@@ -140,14 +142,15 @@ class IndexJournal:
             from qdrant_client import models
 
             store = self.stores[record["store"]]
-            client, name = store.store.client, store.config.collection_name
-            old = record["old"]
-            if old:
-                client.upsert(name, points=[models.PointStruct(**point) for point in old], wait=True)
-            original = {point["id"] for point in old}
-            inserted = [point_id for point_id in record["ids"] if point_id not in original]
-            if inserted:
-                client.delete(name, models.PointIdsList(points=inserted), wait=True)
+            name = store.config.collection_name
+            with store.borrow_qdrant_client() as client:
+                old = record["old"]
+                if old:
+                    client.upsert(name, points=[models.PointStruct(**point) for point in old], wait=True)
+                original = {point["id"] for point in old}
+                inserted = [point_id for point_id in record["ids"] if point_id not in original]
+                if inserted:
+                    client.delete(name, models.PointIdsList(points=inserted), wait=True)
         elif record["kind"] == "file":
             path = Path(record["path"])
             if record["old"] is None:

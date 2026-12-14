@@ -27,11 +27,14 @@ Usage:
 
 import os
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 from typing import List, Optional, Dict, Any
 from dataclasses import dataclass, field
 
 from langchain_core.documents import Document
+
+from src.core.qdrant_access import ClientAccess, ManagedRetriever, managed
 
 # Namespace for mapping arbitrary document ids to the UUIDs Qdrant requires.
 QDRANT_ID_NAMESPACE = uuid.UUID("6f1d3c1e-7a51-4c55-9b0a-2f4d1b9e8c11")
@@ -107,6 +110,8 @@ class VectorStoreManager:
         persist_directory: Optional[str] = None,
         url: Optional[str] = None,
         api_key: Optional[str] = None,
+        *,
+        _client_owner: Optional["VectorStoreManager"] = None,
     ):
         """
         Initialize vector store manager.
@@ -130,7 +135,10 @@ class VectorStoreManager:
 
         self.embeddings = embeddings
         self._store = None
-        self._client_owner: Optional["VectorStoreManager"] = None
+        self._client_owner = _client_owner
+        self._client_access = None
+        if provider == "qdrant":
+            self._client_access = _client_owner._client_access if _client_owner else ClientAccess()
         self._journal = None
 
     def sibling(self, collection_name: str) -> "VectorStoreManager":
@@ -141,21 +149,29 @@ class VectorStoreManager:
         opened by one client only. FAISS siblings are separate index files in
         the same directory.
         """
-        other = VectorStoreManager(
+        owner = (self._client_owner or self) if self.config.provider == "qdrant" else None
+        return VectorStoreManager(
             provider=self.config.provider,
             embeddings=self.embeddings,
             collection_name=collection_name,
             persist_directory=self.config.persist_directory,
             url=self.config.url,
             api_key=self.config.api_key,
+            _client_owner=owner,
         )
-        if self.config.provider == "qdrant":
-            other._client_owner = self
-        return other
 
     @property
     def store(self):
-        """Get or create vector store instance."""
+        """Get or create the backend. Raw handles must not outlive the owning client."""
+        access = self._client_access
+        if access is not None:
+            with access.gate:
+                if self._store is None:
+                    self._store = self._create_store()
+                    if self._client_owner is None:
+                        access.client = self._store.client
+                    access.open_stores.add(self)
+                return self._store
         if self._store is None:
             self._store = self._create_store()
         return self._store
@@ -222,6 +238,8 @@ class VectorStoreManager:
         """Client for the configured Qdrant mode: memory, server or embedded on disk."""
         from qdrant_client import QdrantClient
 
+        if self._client_access.client is not None:
+            return self._client_access.client
         if self._client_owner is not None:
             return self._client_owner.store.client
         api_key = self.config.api_key or os.getenv("QDRANT_API_KEY") or None
@@ -249,16 +267,32 @@ class VectorStoreManager:
             )
 
         client = self._qdrant_client()
-        embeddings = self.embeddings.embeddings
-        name = self.config.collection_name
-        if not client.collection_exists(name):
-            size = len(embeddings.embed_query("dimension probe"))
-            client.create_collection(
-                collection_name=name,
-                vectors_config=models.VectorParams(size=size, distance=models.Distance.COSINE),
-            )
+        try:
+            embeddings = self.embeddings.embeddings
+            name = self.config.collection_name
+            if not client.collection_exists(name):
+                size = len(embeddings.embed_query("dimension probe"))
+                client.create_collection(
+                    collection_name=name,
+                    vectors_config=models.VectorParams(size=size, distance=models.Distance.COSINE),
+                )
+            return QdrantVectorStore(client=client, collection_name=name, embedding=embeddings)
+        except BaseException as exc:
+            if self._client_owner is None and client is not self._client_access.client:
+                try:
+                    client.close()
+                except Exception as cleanup:
+                    if hasattr(exc, "add_note"):
+                        exc.add_note(f"Qdrant cleanup failed: {type(cleanup).__name__}")
+            raise
 
-        return QdrantVectorStore(client=client, collection_name=name, embedding=embeddings)
+    @contextmanager
+    def borrow_qdrant_client(self):
+        """Keep the shared client open through a multi-request journal operation."""
+        if self._client_access is None:
+            raise ValueError("A Qdrant store is required")
+        with self._client_access.operation():
+            yield self.store.client
 
     def _native_filter(self, filter: Optional[Dict[str, Any]]):
         """Translate a metadata dict into the backend's filter type."""
@@ -277,6 +311,7 @@ class VectorStoreManager:
             conditions.append(models.FieldCondition(key=f"metadata.{key}", match=match))
         return models.Filter(must=conditions)
 
+    @managed()
     def add_documents(
         self,
         documents: List[Document],
@@ -332,6 +367,7 @@ class VectorStoreManager:
             )
         return ids
 
+    @managed(search=True)
     def similarity_search(
         self,
         query: str,
@@ -358,6 +394,7 @@ class VectorStoreManager:
             **kwargs
         )
 
+    @managed(search=True)
     def similarity_search_with_score(
         self,
         query: str,
@@ -386,6 +423,7 @@ class VectorStoreManager:
             **kwargs
         )
 
+    @managed()
     def delete(
         self,
         ids: Optional[List[str]] = None,
@@ -439,6 +477,7 @@ class VectorStoreManager:
         elif filter:
             self.store.delete(filter=filter)
 
+    @managed()
     def get_all_documents(self) -> List[Document]:
         """Every stored document with its metadata, e.g. to rebuild BM25 after a restart."""
         provider = self.config.provider
@@ -477,6 +516,7 @@ class VectorStoreManager:
             for text, metadata in zip(data["documents"], data["metadatas"])
         ]
 
+    @managed()
     def count(self) -> int:
         """Number of stored documents."""
         if self.config.provider == "faiss":
@@ -495,13 +535,14 @@ class VectorStoreManager:
             info["points"] = self.count()
         return info
 
+    @managed()
     def collection_names(self) -> List[str]:
         """
         Collections at this store's location: Qdrant collections, or the FAISS
         index files of the persist directory (empty for other backends).
         """
         if self.config.provider == "qdrant":
-            client = (self._client_owner or self).store.client
+            client = self._client_access.client or (self._client_owner or self).store.client
             return sorted(collection.name for collection in client.get_collections().collections)
         if self.config.provider == "faiss" and self.config.persist_directory:
             directory = Path(self.config.persist_directory)
@@ -512,9 +553,17 @@ class VectorStoreManager:
         """Delete this collection and everything in it (Qdrant collection, FAISS files)."""
         name = self.config.collection_name
         if self.config.provider == "qdrant":
-            client = (self._client_owner or self).store.client
-            if client.collection_exists(name):
-                client.delete_collection(name)
+            access = self._client_access
+            with access.exclusive():
+                client = access.client or (self._client_owner or self).store.client
+                if client.collection_exists(name):
+                    client.delete_collection(name)
+                # Closing a memory client would erase every other collection.
+                if self._client_owner is None and self.config.url != ":memory:":
+                    self._release_qdrant()
+                else:
+                    access.invalidate(name)
+            return
         elif self.config.provider == "faiss":
             if self.config.persist_directory:
                 for suffix in (".faiss", ".pkl"):
@@ -523,14 +572,29 @@ class VectorStoreManager:
             self.store.delete_collection()
         self._store = None
 
+    def _release_qdrant(self) -> None:
+        access = self._client_access
+        if self._client_owner is not None:
+            self._store = None
+            access.open_stores.discard(self)
+            return
+        client, access.client = access.client, None
+        access.invalidate()
+        if client is not None:
+            client.close()
+
     def close(self) -> None:
         """Release the backend (an embedded Qdrant store locks its directory)."""
+        if self._client_access is not None:
+            with self._client_access.exclusive():
+                self._release_qdrant()
+            return
         client = getattr(self._store, "client", None)
-        # A sibling's client belongs to the manager it was made from.
-        if client is not None and hasattr(client, "close") and self._client_owner is None:
+        if client is not None and hasattr(client, "close"):
             client.close()
         self._store = None
 
+    @managed()
     def get_retriever(
         self,
         search_type: str = "similarity",
@@ -548,10 +612,13 @@ class VectorStoreManager:
         Returns:
             Retriever instance
         """
-        return self.store.as_retriever(
+        retriever = self.store.as_retriever(
             search_type=search_type,
             search_kwargs={"k": k, **kwargs}
         )
+        if self._client_access is not None:
+            return ManagedRetriever.bind_store(self, retriever)
+        return retriever
 
     def persist(self) -> None:
         """Save the store to disk where the backend does not do it itself (FAISS)."""
