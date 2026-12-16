@@ -127,6 +127,20 @@ def test_dropping_a_knowledge_base_removes_its_collections(monkeypatch, tmp_path
     assert not kbs.drop("hr")
     with pytest.raises(ValueError):
         kbs.drop("default")
+    # Reuse the name, then restart. No old chunks or cards may come back.
+    replacement = kbs.get("hr", create=True)
+    replacement.add_documents(write(tmp_path / "new-hr", {"new.md": "# Updated\n\nNew handbook."}))
+    assert replacement.vector_store.count() == replacement.num_chunks == 1
+    assert replacement._card_store.count() == replacement.num_cards == 1
+    default.vector_store.close()
+    restarted = KnowledgeBases(default_pipeline(monkeypatch, tmp_path, provider, use_document_cards=True),
+                               lambda **shared: AdvancedRAG(**with_cards, **shared))
+    try:
+        assert files_found(restarted.get("hr"), "handbook") == {"new.md"}
+        assert restarted.get("hr").num_cards == 1
+        assert files_found(restarted.get("sales"), "giá") == {"gia.md"}
+    finally:
+        restarted.default.vector_store.close()
 
 
 def test_unknown_names_are_not_created_by_reading_and_bad_names_are_refused(monkeypatch, tmp_path):

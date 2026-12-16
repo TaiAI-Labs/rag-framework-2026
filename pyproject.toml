@@ -60,6 +60,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+review = ["pywin32>=306; sys_platform == 'win32'"]
 # Local HuggingFace embeddings and cross-encoder rerankers (pulls in torch).
 # Needed for the default embedding provider ("huggingface") and reranking.
 local-models = [
@@ -104,11 +105,16 @@ graph = [
     "networkx>=3.0",
     "neo4j>=5.20.0",
 ]
+# MCP server (src/mcp_server.py): the knowledge base as tools for AI agents.
+mcp = [
+    "mcp>=1.26,<3",
+]
 recovery = [
     "cryptography>=44.0.0",
     "httpx>=0.27.0",
 ]
 dev = [
+    "pywin32>=306; sys_platform == 'win32'",
     "psutil>=5.9; sys_platform == 'win32'",
     "cryptography>=44.0.0",
     "networkx>=3.0",
@@ -121,7 +127,7 @@ dev = [
     "ruff>=0.4.0",
 ]
 all = [
-    "ultimate-rag[local-models,qdrant,chroma,ocr,monitoring,eval,api,ui,web,graph,recovery]",
+    "ultimate-rag[local-models,qdrant,chroma,ocr,monitoring,eval,api,ui,web,graph,mcp,recovery]",
 ]
 
 [project.urls]

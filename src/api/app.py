@@ -68,7 +68,7 @@ from src.rag.security import EVIDENCE_POLICY
 from src.auth import RateLimiter
 from src.core.document_loader import DocumentLoader
 from src.monitoring import LangfuseTracer
-from src.utils.config import Config
+from src.utils.config import Config, pipeline_settings
 
 logger = logging.getLogger(__name__)
 
@@ -1641,24 +1641,4 @@ def create_app(
 
 
 # Default application instance for uvicorn
-config = Config()
-app = create_app(
-    rag_type="advanced",
-    llm_provider=config.get("DEFAULT_LLM_PROVIDER", "openai"),
-    llm_model=config.get("DEFAULT_LLM_MODEL"),
-    embedding_provider=config.get("DEFAULT_EMBEDDING_PROVIDER", "huggingface"),
-    embedding_model=config.get("DEFAULT_EMBEDDING_MODEL"),
-    vector_store_provider=config.get("DEFAULT_VECTOR_STORE", "faiss"),
-    collection_name=config.get("DEFAULT_COLLECTION_NAME", "default"),
-    chunk_size=config.get_int("CHUNK_SIZE", default=500),
-    chunk_overlap=config.get_int("CHUNK_OVERLAP", default=50),
-    retrieval_k=config.get_int("RETRIEVAL_K", default=5),
-    use_hybrid=config.get_bool("ENABLE_HYBRID_SEARCH", default=True),
-    use_reranking=config.get_bool("ENABLE_RERANKING", default=True),
-    reranker_model=config.get("DEFAULT_RERANKER_MODEL") or None,
-    use_parent_context=config.get_bool("ENABLE_PARENT_CONTEXT", default=True),
-    use_document_cards=config.get_bool("ENABLE_DOCUMENT_CARDS", default=True),
-    use_graph=config.get_bool("ENABLE_GRAPH", default=False),
-    use_cache=config.get_bool("ENABLE_CACHE", default=False),
-    cache_ttl=config.get_int("CACHE_TTL", default=3600),
-)
+app = create_app(rag_type="advanced", **pipeline_settings(Config()))

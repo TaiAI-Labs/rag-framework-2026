@@ -25,13 +25,19 @@ Usage:
     results = store.similarity_search("query", k=5, filter={"source_root": "..."})
 """
 
+import logging
 import os
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 from typing import List, Optional, Dict, Any
 from dataclasses import dataclass, field
 
 from langchain_core.documents import Document
+
+from src.core.qdrant_access import ClientAccess, ManagedRetriever, managed
+
+logger = logging.getLogger(__name__)
 
 # Namespace for mapping arbitrary document ids to the UUIDs Qdrant requires.
 QDRANT_ID_NAMESPACE = uuid.UUID("6f1d3c1e-7a51-4c55-9b0a-2f4d1b9e8c11")
@@ -39,13 +45,39 @@ QDRANT_ID_NAMESPACE = uuid.UUID("6f1d3c1e-7a51-4c55-9b0a-2f4d1b9e8c11")
 
 def qdrant_point_id(doc_id: Any):
     """Qdrant accepts only UUIDs and unsigned ints; map other ids to a stable UUID."""
+    if isinstance(doc_id, bool) or not isinstance(doc_id, (str, int, uuid.UUID)):
+        raise ValueError("Expected a string, UUID or integer document ID")
     if isinstance(doc_id, int) and doc_id >= 0:
+        if doc_id >= 2 ** 64:
+            raise ValueError("Qdrant integer point IDs must fit uint64")
         return doc_id
     text = str(doc_id)
     try:
         return str(uuid.UUID(text))
     except ValueError:
         return str(uuid.uuid5(QDRANT_ID_NAMESPACE, text))
+
+
+def _validate_dense_vectors(vectors, dimension=None):
+    """Check the entire input before replacing IDs or sending the first batch."""
+    import numpy as np
+
+    with np.errstate(over="ignore", invalid="ignore"):
+        for vector in vectors:
+            row = np.asarray(vector)
+            if row.ndim != 1 or not row.size or row.dtype.kind not in "iuf":
+                raise ValueError("Expected a nonempty, one-dimensional numeric vector")
+            # NumPy promotes a bool in a mixed Python sequence to a number.
+            # The original sequence still goes to the strict Qdrant client.
+            if not isinstance(vector, np.ndarray) and any(isinstance(v, (bool, np.bool_)) for v in vector):
+                raise ValueError("Boolean values are not vector components")
+            if dimension is None:
+                dimension = row.size
+            if row.size != dimension:
+                raise ValueError(f"Expected vector dimension {dimension}, received {row.size}")
+            if not np.isfinite(row.astype(np.float32, copy=False)).all():
+                raise ValueError("Expected finite float32 vector components")
+    return dimension
 
 
 def metadata_matches(metadata: Dict[str, Any], filter: Dict[str, Any]) -> bool:
@@ -107,6 +139,8 @@ class VectorStoreManager:
         persist_directory: Optional[str] = None,
         url: Optional[str] = None,
         api_key: Optional[str] = None,
+        *,
+        _client_owner: Optional["VectorStoreManager"] = None,
     ):
         """
         Initialize vector store manager.
@@ -130,7 +164,10 @@ class VectorStoreManager:
 
         self.embeddings = embeddings
         self._store = None
-        self._client_owner: Optional["VectorStoreManager"] = None
+        self._client_owner = _client_owner
+        self._client_access = None
+        if provider == "qdrant":
+            self._client_access = _client_owner._client_access if _client_owner else ClientAccess()
         self._journal = None
 
     def sibling(self, collection_name: str) -> "VectorStoreManager":
@@ -141,21 +178,29 @@ class VectorStoreManager:
         opened by one client only. FAISS siblings are separate index files in
         the same directory.
         """
-        other = VectorStoreManager(
+        owner = (self._client_owner or self) if self.config.provider == "qdrant" else None
+        return VectorStoreManager(
             provider=self.config.provider,
             embeddings=self.embeddings,
             collection_name=collection_name,
             persist_directory=self.config.persist_directory,
             url=self.config.url,
             api_key=self.config.api_key,
+            _client_owner=owner,
         )
-        if self.config.provider == "qdrant":
-            other._client_owner = self
-        return other
 
     @property
     def store(self):
-        """Get or create vector store instance."""
+        """Get or create the backend. Raw handles must not outlive the owning client."""
+        access = self._client_access
+        if access is not None:
+            with access.gate:
+                if self._store is None:
+                    self._store = self._create_store()
+                    if self._client_owner is None:
+                        access.client = self._store.client
+                    access.open_stores.add(self)
+                return self._store
         if self._store is None:
             self._store = self._create_store()
         return self._store
@@ -222,6 +267,8 @@ class VectorStoreManager:
         """Client for the configured Qdrant mode: memory, server or embedded on disk."""
         from qdrant_client import QdrantClient
 
+        if self._client_access.client is not None:
+            return self._client_access.client
         if self._client_owner is not None:
             return self._client_owner.store.client
         api_key = self.config.api_key or os.getenv("QDRANT_API_KEY") or None
@@ -237,6 +284,31 @@ class VectorStoreManager:
             api_key=api_key,
         )
 
+    def _embedded_qdrant(self, client):
+        """Limit access to qdrant-client 1.20.0 internals to persistent local stores."""
+        if self.config.url or not self.config.persist_directory:
+            return None
+        from qdrant_client.local.qdrant_local import QdrantLocal
+
+        local = getattr(client, "_client", None)
+        if not isinstance(local, QdrantLocal) or not local.persistent:
+            raise RuntimeError("Cannot verify embedded Qdrant storage")
+        return local
+
+    @staticmethod
+    def _check_collection_removed(local, name):
+        # Use Qdrant's own validated path. Even an empty directory may indicate
+        # an interrupted removal. Never remove or adopt it on the user's behalf.
+        path = Path(local._collection_path(name))
+        try:
+            path.lstat()
+        except FileNotFoundError:
+            return
+        raise RuntimeError(
+            f"Unregistered Qdrant collection storage for {name!r}. "
+            "Stop the writer and inspect the embedded store before reusing this name."
+        )
+
     def _create_qdrant_store(self):
         """Create a Qdrant vector store, creating the collection on first use."""
         try:
@@ -249,16 +321,35 @@ class VectorStoreManager:
             )
 
         client = self._qdrant_client()
-        embeddings = self.embeddings.embeddings
-        name = self.config.collection_name
-        if not client.collection_exists(name):
-            size = len(embeddings.embed_query("dimension probe"))
-            client.create_collection(
-                collection_name=name,
-                vectors_config=models.VectorParams(size=size, distance=models.Distance.COSINE),
-            )
+        try:
+            embeddings = self.embeddings.embeddings
+            name = self.config.collection_name
+            if not client.collection_exists(name):
+                local = self._embedded_qdrant(client)
+                if local is not None:
+                    self._check_collection_removed(local, name)
+                size = len(embeddings.embed_query("dimension probe"))
+                client.create_collection(
+                    collection_name=name,
+                    vectors_config=models.VectorParams(size=size, distance=models.Distance.COSINE),
+                )
+            return QdrantVectorStore(client=client, collection_name=name, embedding=embeddings)
+        except BaseException as exc:
+            if self._client_owner is None and client is not self._client_access.client:
+                try:
+                    client.close()
+                except Exception as cleanup:
+                    if hasattr(exc, "add_note"):
+                        exc.add_note(f"Qdrant cleanup failed: {type(cleanup).__name__}")
+            raise
 
-        return QdrantVectorStore(client=client, collection_name=name, embedding=embeddings)
+    @contextmanager
+    def borrow_qdrant_client(self):
+        """Keep the shared client open through a multi-request journal operation."""
+        if self._client_access is None:
+            raise ValueError("A Qdrant store is required")
+        with self._client_access.operation():
+            yield self.store.client
 
     def _native_filter(self, filter: Optional[Dict[str, Any]]):
         """Translate a metadata dict into the backend's filter type."""
@@ -277,61 +368,133 @@ class VectorStoreManager:
             conditions.append(models.FieldCondition(key=f"metadata.{key}", match=match))
         return models.Filter(must=conditions)
 
+    @managed()
     def add_documents(
         self,
         documents: List[Document],
-        ids: Optional[List[str]] = None
+        ids: Optional[List[str]] = None,
+        vectors: Optional[List[List[float]]] = None,
     ) -> List[str]:
         """
         Add (or replace) documents in the vector store.
 
         Args:
             documents: List of Document objects
-            ids: Optional list of document IDs; an existing ID is overwritten
+            ids: One distinct ID per document. A previously stored ID is overwritten.
+            vectors: Their embeddings, already computed (late chunking), one
+                per document; FAISS and Qdrant only, other stores embed the
+                text again
 
         Returns:
             List of document IDs
         """
+        if ids is not None and len(ids) != len(documents):
+            raise ValueError(f"{len(ids)} IDs for {len(documents)} documents")
+        if vectors is not None and len(vectors) != len(documents):
+            raise ValueError(f"{len(vectors)} vectors for {len(documents)} documents")
         if not documents:
             return []
+        if vectors is not None and self.config.provider not in ("faiss", "qdrant"):
+            logger.warning(f"{self.config.provider} takes no precomputed vectors: embedding the texts")
+            vectors = None
         if self.config.provider == "faiss":
-            return self._add_to_faiss(documents, ids)
+            return self._add_to_faiss(documents, ids, vectors)
         if self.config.provider == "qdrant":
             point_ids = [qdrant_point_id(i) for i in ids] if ids else [str(uuid.uuid4()) for _ in documents]
+            if ids is not None and len(set(point_ids)) != len(point_ids):
+                raise ValueError("Duplicate Qdrant point IDs after mapping")
+            if vectors is not None:
+                dimension = _validate_dense_vectors(vectors)
+                store = self.store
+                params = store.client.get_collection(store.collection_name).config.params.vectors
+                if isinstance(params, dict):
+                    params = params.get(store.vector_name)
+                if params is None or params.size != dimension:
+                    raise ValueError("Vector dimension does not match the Qdrant collection")
             if self._journal is not None:
                 self._journal.before_points(self, ids=point_ids)
-            self.store.add_documents(documents, ids=point_ids, wait=True)
+            if vectors is None:
+                self.store.add_documents(documents, ids=point_ids, wait=True)
+            else:
+                point_ids = self._upsert_qdrant_vectors(documents, point_ids, vectors)
             return ids or point_ids
         return self.store.add_documents(documents, ids=ids)
+
+    def _upsert_qdrant_vectors(
+        self,
+        documents: List[Document],
+        point_ids: List[str | int],
+        vectors: List[List[float]],
+        batch_size: int = 64,
+    ) -> List[str]:
+        """Write points with given vectors, in the payload layout langchain-qdrant reads."""
+        from qdrant_client import models
+
+        store = self.store
+        payloads = store._build_payloads(
+            [doc.page_content for doc in documents],
+            [doc.metadata for doc in documents],
+            store.content_payload_key,
+            store.metadata_payload_key,
+        )
+        for start in range(0, len(documents), batch_size):
+            stop = start + batch_size
+            store.client.upsert(
+                collection_name=store.collection_name,
+                points=[
+                    models.PointStruct(id=point_id, vector={store.vector_name: vector}, payload=payload)
+                    for point_id, vector, payload in zip(
+                        point_ids[start:stop], vectors[start:stop], payloads[start:stop], strict=True
+                    )
+                ],
+                wait=True,
+            )
+        return point_ids
 
     def _add_to_faiss(
         self,
         documents: List[Document],
-        ids: Optional[List[str]] = None
+        ids: Optional[List[str]] = None,
+        vectors: Optional[List[List[float]]] = None,
     ) -> List[str]:
         """Add documents to FAISS, overwriting documents that reuse an ID."""
         from langchain_community.vectorstores import FAISS
 
         ids = list(ids) if ids else [str(uuid.uuid4()) for _ in documents]
+        if any(isinstance(i, bool) or not isinstance(i, (str, int)) for i in ids):
+            raise ValueError("Expected string or integer FAISS document IDs")
+        if len(set(ids)) != len(ids):
+            raise ValueError("Duplicate FAISS document IDs")
+        texts = [doc.page_content for doc in documents]
+        metadatas = [doc.metadata for doc in documents]
         if self.store is None:
-            self._store = FAISS.from_documents(documents, self.embeddings.embeddings, ids=ids)
+            if vectors is None:
+                self._store = FAISS.from_documents(documents, self.embeddings.embeddings, ids=ids)
+            else:
+                _validate_dense_vectors(vectors)
+                self._store = FAISS.from_embeddings(
+                    list(zip(texts, vectors)), self.embeddings.embeddings, metadatas=metadatas, ids=ids,
+                )
         else:
             existing = set(self._store.index_to_docstore_id.values())
             # Compute embeddings before deleting existing IDs; provider failure
             # must not destroy a valid earlier version.
             replaced = [doc_id for doc_id in ids if doc_id in existing]
-            texts = [doc.page_content for doc in documents]
-            vectors = self.embeddings.embeddings.embed_documents(texts)
+            if vectors is None:
+                vectors = self.embeddings.embeddings.embed_documents(texts)
             if len(vectors) != len(documents):
                 raise RuntimeError("Embedding count mismatch")
+            _validate_dense_vectors(vectors, self._store.index.d)
             if replaced:
                 self._store.delete(replaced)
             self._store.add_embeddings(
                 list(zip(texts, vectors)),
-                metadatas=[doc.metadata for doc in documents], ids=ids,
+                metadatas=metadatas,
+                ids=ids,
             )
         return ids
 
+    @managed(search=True)
     def similarity_search(
         self,
         query: str,
@@ -358,6 +521,7 @@ class VectorStoreManager:
             **kwargs
         )
 
+    @managed(search=True)
     def similarity_search_with_score(
         self,
         query: str,
@@ -386,6 +550,7 @@ class VectorStoreManager:
             **kwargs
         )
 
+    @managed()
     def delete(
         self,
         ids: Optional[List[str]] = None,
@@ -439,6 +604,7 @@ class VectorStoreManager:
         elif filter:
             self.store.delete(filter=filter)
 
+    @managed()
     def get_all_documents(self) -> List[Document]:
         """Every stored document with its metadata, e.g. to rebuild BM25 after a restart."""
         provider = self.config.provider
@@ -477,6 +643,7 @@ class VectorStoreManager:
             for text, metadata in zip(data["documents"], data["metadatas"])
         ]
 
+    @managed()
     def count(self) -> int:
         """Number of stored documents."""
         if self.config.provider == "faiss":
@@ -495,26 +662,61 @@ class VectorStoreManager:
             info["points"] = self.count()
         return info
 
+    @managed()
     def collection_names(self) -> List[str]:
         """
         Collections at this store's location: Qdrant collections, or the FAISS
         index files of the persist directory (empty for other backends).
         """
         if self.config.provider == "qdrant":
-            client = (self._client_owner or self).store.client
+            client = self._client_access.client or (self._client_owner or self).store.client
             return sorted(collection.name for collection in client.get_collections().collections)
         if self.config.provider == "faiss" and self.config.persist_directory:
             directory = Path(self.config.persist_directory)
             return sorted(path.stem for path in directory.glob("*.faiss")) if directory.is_dir() else []
         return []
 
+    def _drop_embedded_collection(self, client, local, name):
+        # QdrantLocal drops its reference and ignores rmtree errors. SQLite
+        # can still hold the file open on Windows, even in a quiet process.
+        # Close only the exact registered collection under the exclusive lease.
+        collection = local.collections.get(name)
+        if collection is None:
+            raise ValueError("Cannot drop an embedded Qdrant alias")
+        try:
+            collection.close()
+            client.delete_collection(name)
+        except BaseException as exc:
+            # A closed collection may still be registered. Discard the shared
+            # client so siblings can reopen cleanly.
+            try:
+                (self._client_owner or self)._release_qdrant()
+            except Exception as cleanup:
+                if hasattr(exc, "add_note"):
+                    exc.add_note(f"Qdrant cleanup failed: {type(cleanup).__name__}")
+            raise
+
     def drop(self) -> None:
         """Delete this collection and everything in it (Qdrant collection, FAISS files)."""
         name = self.config.collection_name
         if self.config.provider == "qdrant":
-            client = (self._client_owner or self).store.client
-            if client.collection_exists(name):
-                client.delete_collection(name)
+            access = self._client_access
+            with access.exclusive():
+                client = access.client or (self._client_owner or self).store.client
+                local = self._embedded_qdrant(client)
+                if client.collection_exists(name):
+                    if local is None:
+                        client.delete_collection(name)
+                    else:
+                        self._drop_embedded_collection(client, local, name)
+                # Closing a memory client would erase every other collection.
+                if self._client_owner is None and self.config.url != ":memory:":
+                    self._release_qdrant()
+                else:
+                    access.invalidate(name)
+                if local is not None:
+                    self._check_collection_removed(local, name)
+            return
         elif self.config.provider == "faiss":
             if self.config.persist_directory:
                 for suffix in (".faiss", ".pkl"):
@@ -523,14 +725,29 @@ class VectorStoreManager:
             self.store.delete_collection()
         self._store = None
 
+    def _release_qdrant(self) -> None:
+        access = self._client_access
+        if self._client_owner is not None:
+            self._store = None
+            access.open_stores.discard(self)
+            return
+        client, access.client = access.client, None
+        access.invalidate()
+        if client is not None:
+            client.close()
+
     def close(self) -> None:
         """Release the backend (an embedded Qdrant store locks its directory)."""
+        if self._client_access is not None:
+            with self._client_access.exclusive():
+                self._release_qdrant()
+            return
         client = getattr(self._store, "client", None)
-        # A sibling's client belongs to the manager it was made from.
-        if client is not None and hasattr(client, "close") and self._client_owner is None:
+        if client is not None and hasattr(client, "close"):
             client.close()
         self._store = None
 
+    @managed()
     def get_retriever(
         self,
         search_type: str = "similarity",
@@ -548,10 +765,13 @@ class VectorStoreManager:
         Returns:
             Retriever instance
         """
-        return self.store.as_retriever(
+        retriever = self.store.as_retriever(
             search_type=search_type,
             search_kwargs={"k": k, **kwargs}
         )
+        if self._client_access is not None:
+            return ManagedRetriever.bind_store(self, retriever)
+        return retriever
 
     def persist(self) -> None:
         """Save the store to disk where the backend does not do it itself (FAISS)."""

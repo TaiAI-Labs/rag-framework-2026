@@ -58,6 +58,7 @@ Hệ thống được tối ưu hóa đặc biệt cho **Tiếng Việt**, hỗ 
 D:\RAG/
 ├── src/
 │   ├── api/             # FastAPI REST Server & SSE Streaming endpoints
+│   ├── mcp_server.py    # MCP server: search / list / read tài liệu cho agent (Claude Code...)
 │   ├── core/            # Loaders, Splitters, Embeddings, Retrievers, Vietnamese NLP, Markdown Indexer
 │   ├── rag/             # Naive, Advanced, Agentic, Graph, Adaptive, và Cross-Story RAG pipelines
 │   ├── agents/          # Retrieval, Grading, Hallucination, và Query Rewrite Agents
@@ -103,6 +104,7 @@ Phần lõi (`pip install -e .`) gồm LangChain, Qdrant client, FAISS, BM25, lo
 | `ocr` | OCR ảnh và PDF scan (pytesseract, Pillow, pdf2image) |
 | `monitoring` | Langfuse tracing |
 | `web` / `graph` | Web search fallback / GraphRAG (networkx; Neo4j để lưu graph) |
+| `mcp` | MCP server: cho Claude Code và các agent khác gọi RAG như công cụ |
 | `eval` | RAGAS, DeepEval (bộ đánh giá có sẵn trong `src.evaluation` không cần) |
 | `dev` | pytest, ruff, mypy... |
 | `all` | Tất cả các extra ở trên |
@@ -329,7 +331,34 @@ curl -X POST "http://localhost:8000/query" -H "Content-Type: application/json" \
 curl "http://localhost:8000/kbs"
 ```
 
-### 3. Chạy Bằng Docker Compose (Production)
+### 3. MCP Server: cho agent gọi RAG như công cụ
+
+`src/mcp_server.py` cho Claude Code, Claude Desktop hoặc client MCP bất kỳ tìm kiếm trong
+index và đọc tài liệu, rồi **tự viết câu trả lời**. Server không gọi LLM khi tìm kiếm:
+model nào gọi RAG thì model đó trả lời. Cấu hình đọc từ `.env` giống API, nên hai bên dùng
+chung một index.
+
+| Công cụ | Việc làm |
+|---------|----------|
+| `search` | Hybrid search + reranker, trả k đoạn văn (`[S1]`, `[S2]`...) kèm điểm; thẻ tài liệu và ngữ cảnh graph được thêm khi chúng xếp trên một đoạn văn. Nhận `filter` metadata |
+| `list_documents` | Tài liệu đã index, số chunk, thẻ, thực thể; `include_cards=true` trả cả thẻ của từng tài liệu |
+| `read_document` | Toàn văn một tài liệu (dựng lại từ các đoạn đã index), đọc theo trang |
+| `add_documents`, `delete_documents` | Chỉ có khi chạy với `--allow-write`; `add_documents` chỉ đọc file trong `--ingest-root` |
+
+```powershell
+py -m pip install -e ".[mcp,local-models]"
+claude mcp add rag -- py -m src.mcp_server          # chạy từ thư mục repo, qua stdio
+py -m src.mcp_server --transport streamable-http --port 8001   # hoặc qua HTTP
+py -m src.mcp_server --allow-write --ingest-root D:/truyen     # cho agent thêm/xoá tài liệu
+py -m src.mcp_server --kb hr                                    # phục vụ một kho tri thức khác
+```
+
+Lần khởi động đầu mất khoảng 10 giây (import torch); model nạp ở nền nên lời gọi đầu tiên
+có thể chờ thêm. Qdrant nhúng (`PERSIST_DIRECTORY`, không có `QDRANT_URL`) chỉ mở được
+từ một process: chạy API hoặc MCP server trên cùng thư mục, không chạy cả hai, hoặc cho cả hai
+dùng một Qdrant server. Server chạy được với `mcp` 1.26+ và 2.x.
+
+### 4. Chạy Bằng Docker Compose (Production)
 
 ```powershell
 # Khởi động full-stack API + Qdrant + Redis

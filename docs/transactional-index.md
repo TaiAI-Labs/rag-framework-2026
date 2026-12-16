@@ -9,3 +9,17 @@ Limits: single-process only; no distributed atomicity or external Neo4j mirror. 
 Qdrant cosine normalization can introduce float32 rounding on reopen/upsert. Tests require exact point IDs and payloads, and vector equality within relative 1e-6 / absolute 1e-7; bitwise vector equality is not claimed. Tests also exercise the CI Qdrant server and API fail-closed readiness.
 
 For offline snapshot and state checkpoints, see [Disaster Recovery Engine](disaster-recovery.md). The journal itself is not a backup.
+
+### Restart after an interrupted rollback
+
+Stop serving the affected index and preserve the journal, storage and original error. Restore connectivity and verify that outstanding requests have settled before starting one owner on the same journal and collection topology. A timeout alone cannot tell you whether a remote write took effect. Startup replays all batches in reverse order. An interrupted replay retains all batches, including those for which the server may have applied a delete before losing its acknowledgement.
+
+Calling `close_transaction_journal()` ends that pipeline's lease. Discard the pipeline after shutdown. A released journal cannot begin work, replay or clear a replacement owner's transaction. If startup fails, the pipeline closes the Qdrant client it created, preserving the original exception. A caller-supplied store remains the caller's responsibility.
+
+Run `python -m pytest -q tests/test_index_recovery_restart.py tests/test_index_transaction.py` with an isolated `QDRANT_TEST_URL` to cover both the embedded and server paths. The tests simulate lost responses after acknowledged writes and an interrupted restart. Delayed writes that arrive after rollback remain outside this guarantee.
+
+### Reusing an embedded Qdrant collection name
+
+The pinned qdrant-client 1.20.0 local backend can leave SQLite files behind when a collection is dropped on Windows. Under the exclusive client lease the manager closes the named collection before deleting it and checks the storage path after deletion and before creation. The implementation relies on the pinned local backend's collection registry and path validation. Run `tests/test_qdrant_access.py` on Windows and Linux before changing that dependency.
+
+An `Unregistered Qdrant collection storage` error means the on-disk directory still exists without a corresponding collection in the registry. Stop the writer, preserve a copy of the entire store and catalog, and investigate the failed removal. Restore a consistent backup or rebuild into a fresh directory from the verified catalog. The manager will neither adopt nor erase unregistered files. A failed drop leaves the outcome uncertain until checked. For a lost creation response, restart explicitly and reconcile the catalog with the registered collection before replaying pending work.

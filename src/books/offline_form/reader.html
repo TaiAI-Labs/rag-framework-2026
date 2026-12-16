@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-__HASH__'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; object-src 'none'; frame-src 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Đọc độc lập · __ID__ · M05b</title>
+<style>
+:root{color-scheme:light;--ink:#15312f;--teal:#116457;--line:#d7ded5;--warm:#f7f6ef;--soft:#596e6b}
+*{box-sizing:border-box}body{background:var(--warm);color:var(--ink);font:16px/1.55 system-ui,sans-serif;margin:0}
+main{max-width:960px;padding:2rem 1rem 4rem;margin:auto}header,.row,.spread{display:flex;gap:10px;flex-wrap:wrap;align-items:center}header,.spread{justify-content:space-between}
+header{border-bottom:1px solid #a5b4ad;padding-bottom:14px;font-weight:700}
+small,.muted,.context{color:var(--soft)}.tag{font-size:.8rem;letter-spacing:.07em;font-weight:700;text-transform:uppercase;color:var(--teal)}
+h1,h2{font:600 clamp(1.45rem,3.4vw,2.1rem)/1.25 Georgia,serif;margin:.5rem 0 1rem}h2{font-size:1.4rem}
+section,article{border-radius:16px;background:#fff;border:1px solid var(--line);padding:clamp(1rem,3vw,2rem);margin:18px 0}
+fieldset{border:0;padding:0;margin:0;min-width:0}button,select,input{font:inherit;max-width:100%;color:inherit}button,select,input[type=number]{padding:9px 14px;border-radius:8px;border:1px solid #92a39e;background:#fff}
+select{width:100%;text-overflow:ellipsis}input[type=number]{width:6em}input[type=checkbox],progress{accent-color:var(--teal)}
+button,summary,input[type=file]{cursor:pointer}button:enabled:hover{border-color:var(--teal);background:#e9f4ed;color:var(--ink)}
+button[aria-pressed=true],button.primary,button[aria-pressed=true]:hover{background:var(--teal);color:white;border-color:var(--teal)}
+button:disabled,input:disabled{opacity:.52;cursor:default}button:focus-visible,input:focus-visible,summary:focus-visible,select:focus-visible{outline:3px solid #ca7317;outline-offset:3px}
+.choices{display:grid;grid-template-columns:repeat(3,1fr);gap:.65rem}.choices button{font-size:1rem;font-weight:650;min-height:58px}
+#text,#whole,.context{white-space:pre-wrap;overflow-wrap:anywhere}#text{font:1.35rem/1.6 Georgia,serif;padding:.75rem 0 .75rem 1.2rem;border-left:4px solid var(--teal);margin:1rem 0}
+#whole{font:1.1rem/1.7 Georgia,serif;max-height:340px;overflow:auto;padding:1em;background:var(--warm)}
+#notice:not(:empty),.caution,#marker{padding:.8rem 1rem;border-radius:10px;background:#e0f1e9}
+#notice.issue,.caution,#marker{background:#fff0d5;color:#7d370e}#notice{overflow-wrap:anywhere}summary{color:var(--teal);font-weight:600}details{margin:1rem 0}progress{width:100%;height:12px}
+#letter{border-radius:20px;padding:.25rem .8rem;background:#d8ebe2}#saveState{color:#874514}
+@media(max-width:600px){.choices{grid-template-columns:1fr}main{padding-top:.8rem}.choices button{min-height:44px}.row button{flex:auto}}
+</style>
+</head>
+<body>
+<main>
+<header><span>Đọc độc lập &nbsp; / &nbsp; M05b</span><span id="letter">Người đọc __ID__</span></header>
+<noscript>Cần bật JavaScript để mở phiếu ngoại tuyến. Bạn cũng có thể xin mẫu JSON riêng từ người điều phối.</noscript>
+<section id="entry">
+<div class="tag">Phiếu v2 · Chỉ mở trên máy</div>
+<h1>Phiếu riêng của bạn</h1>
+<p>Đọc các đoạn trích theo thứ tự. Với mỗi mục, hãy cân nhắc liệu bỏ nó đi có làm mất một ý chính của đoạn hay không.</p>
+<p class="caution">Chỉ mở nguồn khi người điều phối đã xác nhận đúng ấn bản và quyền sử dụng. Nếu nguồn thay đổi, cần nhận bộ phiếu mới.</p>
+<p><label><input id="ready" type="checkbox"> Tôi đã nhận xác nhận từ người điều phối, đồng ý cho dùng đánh giá theo mục đích đã thống nhất và sẽ đọc độc lập.</label></p>
+<p><label for="bundle"><b>Mở đúng tệp bundle.json</b></label></p>
+<input id="bundle" type="file" accept="application/json,.json" disabled>
+<p class="muted">Tệp được đọc tại chỗ. Trang không tự gửi hay tự lưu dữ liệu. Hãy chọn thư mục lưu riêng, không đồng bộ đám mây.</p>
+</section>
+<p id="notice" aria-live="polite" role="status"></p>
+<div hidden id="review">
+<fieldset id="workspace">
+<div class="spread"><b id="counter"></b><span id="state"></span></div>
+<progress id="progress" value="0" max="1" aria-label="Số mục đã đánh giá"></progress>
+<label for="chapter" class="tag">Sách và đoạn trích</label>
+<select id="chapter"></select>
+<article>
+<div class="spread"><b id="position" class="tag"></b><div class="row"><label for="number">Mục</label><input id="number" min="1" type="number"><button id="go">Đến mục</button></div></div>
+<p class="context" id="previousText"></p>
+<div id="text" aria-live="polite"></div>
+<p class="context" id="nextText"></p>
+<p id="marker" hidden>Mục ngắn. Đọc cả câu liền kề rồi đánh giá chính phần được đánh dấu. Giữ nguyên mã mục.</p>
+<details id="context"><summary>Xem toàn đoạn</summary><div id="whole" tabindex="0"></div></details>
+<h2>Ý này có vai trò gì?</h2>
+<div class="choices">
+<button data-choice="important" aria-pressed="false">1 · Ý chính</button>
+<button data-choice="other" aria-pressed="false">2 · Chi tiết khác</button>
+<button data-choice="uncertain" aria-pressed="false">3 · Chưa chắc</button>
+</div>
+<details><summary>Cách chọn nhãn và phím tắt</summary>
+<p><b>Ý chính</b> là điều cần giữ để hiểu luận điểm, sự kiện then chốt, kết luận hoặc điều kiện làm thay đổi ý nghĩa.</p>
+<p><b>Chi tiết khác</b> là thông tin có thể lược khi trình bày ý chính. <b>Chưa chắc</b> dùng khi đọc cả đoạn vẫn không đủ căn cứ. Không đặt chỉ tiêu số lượng.</p>
+<p>Phím 1, 2, 3 chọn nhãn. Phím 0 xóa lựa chọn. Hai phím mũi tên trái, phải chuyển mục. Phím N đến mục chưa làm. Hãy lưu nháp trước khi nghỉ.</p>
+</details>
+<div class="spread"><button id="clear">Xóa lựa chọn</button><div class="row"><button id="prev">← Trước</button><button id="blank">Mục trống</button><button id="next" class="primary">Sau →</button></div></div>
+</article>
+<section>
+<h2>Giữ bản riêng</h2>
+<p id="saveState" aria-live="polite">Không tự động lưu.</p>
+<div class="row"><button id="draft">Lưu nháp</button><button id="final" disabled class="primary">Xuất phiếu đủ mục</button><button id="saved" hidden>Đã kiểm tra tệp</button></div>
+<p><label for="resume">Mở lại bản nháp của bạn</label></p>
+<input type="file" id="resume" accept="application/json,.json">
+</section>
+</fieldset></div>
+<small>Mã __READER__ &nbsp;·&nbsp; Phiên bản __DIGEST__ &nbsp;·&nbsp; Ngoại tuyến</small>
+</main>
+<script>__SCRIPT__</script>
+</body></html>

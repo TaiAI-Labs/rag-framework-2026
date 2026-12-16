@@ -4,7 +4,7 @@ set -euo pipefail
 [[ "${GITHUB_ACTIONS:-}" == true && "${RAG_LOAD_TEST_ISOLATED:-}" == 1 ]]
 [[ -z "${QDRANT_API_KEY:-}" && "${QDRANT_TEST_URL:-}" == http://127.0.0.1:6333 ]]
 case "${RAG_BENCHMARK_QDRANT_TRANSPORT:-}" in
-  default|no_keepalive) ;;
+  default|no_keepalive|retain) ;;
   *) exit 2 ;;
 esac
 [[ "${QDRANT_DIAGNOSTIC_CONTAINER:-}" =~ ^[a-f0-9]{12,64}$ ]]

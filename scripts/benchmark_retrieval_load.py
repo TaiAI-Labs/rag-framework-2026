@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import threading
 import time
 from types import SimpleNamespace
 import uuid
@@ -19,7 +20,7 @@ import numpy as np
 from langchain_core.documents import Document
 
 from scripts.process_memory import peak_rss
-from scripts.qdrant_transport_diagnostics import benchmark_transport, transport_metadata
+from scripts.qdrant_transport_diagnostics import benchmark_transport, error_summary, transport_metadata
 from src.core.adaptive_hybrid import plan_hybrid
 from src.core.embeddings import DocumentCachedEmbeddings, QueryCachedEmbeddings
 from src.core.retriever import RetrieverManager
@@ -39,7 +40,9 @@ def require_ci():
         raise RuntimeError("Never run with production credentials")
 
 
-def run_level(retriever, cases, workers):
+def run_level(retriever, cases, workers, *, capture=None):
+    failure_lock = threading.Lock()
+
     def query(case):
         question, target, group = case
         start = time.perf_counter()
@@ -47,17 +50,16 @@ def run_level(retriever, cases, workers):
             docs = retriever.hybrid_search(question, k=5, filter={"group": group})
         except Exception as exc:
             # Synthetic CI only: never emit query or exception message here.
-            print("RAG_LOAD_FAILURE " + json.dumps({
-                "workers": workers, "route": plan_hybrid(question, 5).route,
-                "elapsed_ms": (time.perf_counter()-start)*1000,
-                "exception": type(exc).__name__,
-                "cause": type(exc.__cause__ or exc.__context__).__name__,
-            }), file=sys.stderr, flush=True)
+            failure = {"workers": workers, "route": plan_hybrid(question, 5).route,
+                       "elapsed_ms": (time.perf_counter()-start)*1000, **error_summary(exc)}
+            # Preserve one JSON record per line even on simultaneous failures.
+            with failure_lock:
+                print("RAG_LOAD_FAILURE " + json.dumps(failure), file=sys.stderr, flush=True)
             raise
         elapsed = (time.perf_counter() - start) * 1000
         ids = [d.metadata["source"] for d in docs]
         valid = 0 < len(docs) <= 5 and all(d.metadata["group"] == group for d in docs)
-        return elapsed, target in ids, valid, plan_hybrid(question, 5).route
+        return elapsed, target in ids, valid, plan_hybrid(question, 5).route, ids if capture is not None else None
     # One warmup per query outside measurement; repeat the same workload at each level.
     # The existing query-vector LRU is warm for both engines.
     wall = time.perf_counter()
@@ -65,6 +67,8 @@ def run_level(retriever, cases, workers):
     with ThreadPoolExecutor(max_workers=workers) as executor:
         rows = list(executor.map(query, cases))
     seconds = time.perf_counter() - wall
+    if capture is not None:
+        capture([r[4] for r in rows])
     times = [r[0] for r in rows]
     by_route = {}
     for route in ROUTES:
@@ -87,8 +91,7 @@ def run_level(retriever, cases, workers):
 
 def _phase_failure(phase, exc):
     print("RAG_LOAD_PHASE_FAILURE " + json.dumps({
-        "phase": phase, "exception": type(exc).__name__,
-        "cause": type(exc.__cause__ or exc.__context__).__name__,
+        "phase": phase, **error_summary(exc),
     }), file=sys.stderr, flush=True)
 
 
@@ -150,7 +153,7 @@ def parse_worker_failure(stderr, mode, size, returncode):
     return result
 
 
-def worker(mode, size, *, resource_arm=None):
+def worker(mode, size, *, resource_arm=None, paired_engine=None, group_probe=None):
     require_ci()
     os.environ["RAG_DISABLE_DOTENV"] = "1"
     combined = mode.startswith("combined")
@@ -158,6 +161,15 @@ def worker(mode, size, *, resource_arm=None):
     engine = "compact" if combined else "legacy"
     adaptive, document_cache = combined, combined
     phases = []
+    if group_probe is not None and (not paired_engine or size != 100000
+                                    or os.getenv("RAG_PAIRED_CPU") != "1"):
+        raise ValueError("Group index diagnostic requires the paired 100k CPU workload")
+    if paired_engine is not None:
+        from scripts.retrieval_resource_profile import snapshot
+        if (mode != "combined_guarded" or size not in (10000, 100000)
+                or paired_engine not in ("compact", "packed") or resource_arm is not None):
+            raise ValueError("Invalid paired server workload")
+        engine = paired_engine
     if resource_arm is not None:
         from scripts.retrieval_resource_profile import configuration, snapshot
         if size != 100000 or mode != "legacy_guarded":
@@ -168,9 +180,13 @@ def worker(mode, size, *, resource_arm=None):
         document_cache = settings["document_cache"]
         guarded = True
 
+    monitor = None
+
     def measure(phase):
-        if resource_arm is not None:
+        if resource_arm is not None or paired_engine is not None:
             phases.append(snapshot(phase))
+        if monitor is not None:
+            monitor.sample(phase)
 
     measure("start")
     os.environ["RAG_BM25_ENGINE"] = engine
@@ -211,6 +227,16 @@ def worker(mode, size, *, resource_arm=None):
     client = store.store.client
     with worker_lifecycle(store, client, name) as lifecycle:
         measure("corpus_ready")
+        measure_level = run_level
+        if group_probe is not None:
+            from functools import partial
+            lifecycle["phase"] = "payload_schema"
+            monitor = group_probe.prepare(client, name)
+            measure_level = partial(run_level, capture=group_probe.capture)
+            lifecycle["phase"] = "ingestion"
+        elif paired_engine is not None and size == 100000 and os.getenv("RAG_PAIRED_CPU") == "1":
+            from scripts.packed_server_state import ServerState
+            monitor = ServerState(client, name)
         start = time.perf_counter()
         for offset in range(0, size, 512):
             batch = docs[offset:offset+512]
@@ -255,7 +281,7 @@ def worker(mode, size, *, resource_arm=None):
         levels = []
         for n in LEVELS:
             lifecycle["phase"] = f"query_level_{n}"
-            levels.append(run_level(retriever, cases, n))
+            levels.append(measure_level(retriever, cases, n))
             measure(f"query_{n}")
         lifecycle["phase"] = "report_assembly"
         report = {"mode": mode, "documents": size, "route_counts": routes,
@@ -267,6 +293,20 @@ def worker(mode, size, *, resource_arm=None):
         if resource_arm is not None:
             report.update(resource_arm=resource_arm, resource_configuration=settings,
                           resource_phases=phases)
+        if paired_engine is not None:
+            from scripts.packed_server_probe import probe
+            report.update(resource_phases=phases, engine=retriever._bm25_engine)
+            if size == 100000:
+                from scripts.packed_latency import profile
+                lifecycle["phase"] = "20_worker_attribution"
+                report["latency"] = profile(retriever, cases, client, measure_level, monitor)
+                if monitor is not None:
+                    report["server_state"] = monitor.report
+            if group_probe is not None:
+                lifecycle["phase"] = "payload_verification"
+                report["payload"] = group_probe.finish(store, client, name)
+            lifecycle["phase"] = "paired_parity_and_refresh"
+            report["probe"] = probe(retriever, cases, docs, store, manager, client, name)
         lifecycle["report"] = report
         return report
 

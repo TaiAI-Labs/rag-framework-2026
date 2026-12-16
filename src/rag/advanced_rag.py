@@ -40,14 +40,16 @@ import re
 import threading
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import List, Optional, Dict, Any, Union, Generator
+from typing import List, Optional, Dict, Any, Tuple, Union, Generator
 from pathlib import Path
 
+import numpy as np
 from langchain_core.documents import Document
 
 from src.core.document_loader import DocumentLoader
 from src.core.text_splitter import TextSplitter
 from src.core.embeddings import EmbeddingsManager
+from src.core.late_chunking import late_chunker_for, token_limit
 from src.core.vector_store import VectorStoreManager, metadata_matches
 from src.core.retriever import RetrieverManager, has_diacritics
 from src.core.llm import LLMManager
@@ -129,6 +131,55 @@ def _graph_context(entities: List[Document]) -> Document:
     )
 
 
+def _chunk_offset(metadata: Dict[str, Any]) -> Optional[int]:
+    """Where a chunk starts in its loaded page; None when unknown."""
+    start = metadata.get("start_index")
+    if type(start) is not int or start < 0:
+        return None
+    if metadata.get("parent_id"):
+        # A child's start_index is its offset in the parent passage.
+        parent_start = metadata.get("parent_start_index")
+        if type(parent_start) is not int or parent_start < 0:
+            return None
+        return parent_start + start
+    return start
+
+
+# Shortest text two consecutive passages must share to count as the splitter's overlap.
+MIN_PASSAGE_OVERLAP = 8
+
+
+def _join_passages(passages: List[Tuple[Optional[int], str]], overlap: int) -> str:
+    """
+    Consecutive passages of one document as one text.
+
+    ``passages`` are ``(start, text)`` in document order, ``start`` being the
+    passage's offset in its page (None when unknown). Text two passages share
+    is kept once: placed by the offsets when both are known, otherwise found
+    as the up to ``overlap`` characters the splitter repeats. The whitespace
+    the splitter dropped at a split comes back as a space or a blank line
+    (a page break or unknown offsets).
+    """
+    text, end = "", None
+    for start, passage in passages:
+        known = start is not None and end is not None
+        if not text:
+            text = passage
+        elif known and start <= end and text.endswith(passage[:end - start]):
+            text += passage[end - start:]
+        elif known and start > end:
+            text += ("\n\n" if start - end > 1 else " ") + passage
+        else:
+            longest = min(len(text), len(passage), overlap)
+            shared = next(
+                (size for size in range(longest, MIN_PASSAGE_OVERLAP - 1, -1) if text.endswith(passage[:size])),
+                0,
+            )
+            text += passage[shared:] if shared else "\n\n" + passage
+        end = start + len(passage) if start is not None else None
+    return text
+
+
 class AdvancedRAG:
     """
     Advanced RAG with hybrid search and re-ranking.
@@ -178,6 +229,10 @@ class AdvancedRAG:
     max_context_entities = 8
     max_context_communities = 2
     _graph = None
+    use_late_chunking = False
+    late_chunking_max_tokens = 512
+    late_chunking_chunk_weight = 0.7
+    _late_chunker = None
     _journal = None
     _index_failed = False
     _corpus_epoch = 0
@@ -229,11 +284,14 @@ class AdvancedRAG:
         use_graph: bool = False,
         max_context_entities: int = 8,
         max_context_communities: int = 2,
+        use_late_chunking: bool = False,
+        late_chunking_max_tokens: Optional[int] = 512,
+        late_chunking_chunk_weight: float = 0.7,
+        vector_store: Optional[VectorStoreManager] = None,
+        llm: Optional[LLMManager] = None,
         strict_restore: bool = False,
         transaction_journal_path: Optional[str] = None,
         secure_generation: bool = False,
-        vector_store: Optional[VectorStoreManager] = None,
-        llm: Optional[LLMManager] = None,
     ):
         """
         Initialize Advanced RAG.
@@ -302,6 +360,23 @@ class AdvancedRAG:
             max_context_entities: Most graph entities added to one query's context
                 (given as one "knowledge graph" source)
             max_context_communities: Most community reports added to one query's context
+            use_late_chunking: Embed each chunk as part of its whole document
+                (late chunking, ``src/core/late_chunking.py``): the embedding
+                model reads the document once and a chunk's vector pools its own
+                tokens, which saw the rest of the document. Local HuggingFace
+                embedding models only; no LLM call. Applies to chunks indexed
+                from now on: index again (``refresh_markdown_directory(force=True)``)
+                after switching it.
+            late_chunking_max_tokens: Tokens the model reads at once with late
+                chunking (None: the model's limit, 8192 for bge-m3); longer
+                documents are read in overlapping windows
+            late_chunking_chunk_weight: Share of the chunk's own embedding (the
+                chunk read alone) in its vector: 0 is pure late chunking, 1 is
+                no late chunking. Costs one more embedding per chunk when above 0.
+                The defaults (512 tokens, 0.7) are the best measured with
+                bge-m3, which was not trained for late chunking: pure late
+                chunking over whole documents lowered recall (docs/upgrade_plan_2026.md).
+                A model trained for it would rather take 0 and its full context.
             vector_store: A store to use instead of building one, e.g. a
                 ``sibling()`` of another pipeline's store: the pipelines then
                 share its embedding model and Qdrant client (several knowledge
@@ -309,6 +384,7 @@ class AdvancedRAG:
                 collection and location arguments are then ignored.
             llm: An LLM manager to share instead of building one
         """
+        self.late_chunking_max_tokens = token_limit(late_chunking_max_tokens)
         # Initialize components
         self.document_loader = DocumentLoader()
         self.text_splitter = TextSplitter(
@@ -440,6 +516,13 @@ class AdvancedRAG:
             if use_graph else None
         )
 
+        # Late chunking: the chunker is built on first use (it needs the loaded model).
+        self.use_late_chunking = use_late_chunking
+        if not 0.0 <= late_chunking_chunk_weight <= 1.0:
+            raise ValueError("late_chunking_chunk_weight must be between 0 and 1")
+        self.late_chunking_chunk_weight = late_chunking_chunk_weight
+        self._late_chunker = None
+
         # Track documents
         self._documents = []
         self._chunks = []
@@ -458,23 +541,33 @@ class AdvancedRAG:
         self._journal = None
         self._index_failed = False
         self._corpus_epoch = 0
-        if transaction_journal_path:
-            stores = [self.vector_store]
-            if self._card_store is not None:
-                stores.append(self._card_store)
-            if self._graph is not None:
-                stores.extend([self._graph.entity_store, self._graph.report_store])
-                self._graph.strict_updates = True
-            self._journal = IndexJournal(transaction_journal_path, stores)
-
-        # Persistent stores keep their chunks across restarts: reload them so
-        # BM25, counts and parent lookups work without re-indexing.
+        previous_journal = self.vector_store._journal if transaction_journal_path else None
         try:
+            if transaction_journal_path:
+                stores = [self.vector_store]
+                if self._card_store is not None:
+                    stores.append(self._card_store)
+                if self._graph is not None:
+                    stores.extend([self._graph.entity_store, self._graph.report_store])
+                    self._graph.strict_updates = True
+                self._journal = IndexJournal(transaction_journal_path, stores)
+
+            # Replay undo before rebuilding BM25, counts and parent lookups.
             if persist_directory or vector_store_provider in ("qdrant", "chroma"):
                 self._restore_from_vector_store(strict=strict_restore or self._journal is not None)
-        except BaseException:
+        except BaseException as primary:
+            # Replay itself can open an embedded store and then fail before
+            # IndexJournal returns. A retained traceback must not keep its lock.
+            if vector_store is None and vector_store_provider == "qdrant":
+                try:
+                    self.vector_store.close()
+                except Exception as cleanup:
+                    if hasattr(primary, "add_note"):
+                        primary.add_note(f"Vector store cleanup failed: {type(cleanup).__name__}")
             if self._journal is not None:
                 self._journal.close()
+                if vector_store is not None and vector_store._journal is self._journal:
+                    vector_store._journal = previous_journal
             raise
 
     @property
@@ -482,6 +575,8 @@ class AdvancedRAG:
         return self._index_failed or bool(self._journal and self._journal.blocked)
 
     def _assert_index_available(self):
+        if self._journal is not None and self._journal.closed:
+            raise IndexRecoveryRequired("Index journal lease has been released")
         if self.index_recovery_required:
             raise IndexRecoveryRequired("Index rollback required; restart after repairing storage")
 
@@ -894,10 +989,14 @@ Trả lời bằng ID các tài liệu hữu ích, cách nhau bởi dấu phẩy
                 self._refresh_retriever()
         return removed
 
-    def list_documents(self) -> List[Dict[str, Any]]:
+    def list_documents(self, include_cards: bool = False) -> List[Dict[str, Any]]:
         """
         The indexed documents, one entry each, in source order (texts added
         without a source share one entry).
+
+        Args:
+            include_cards: Also give each document's card text (``card``,
+                None for a document without one)
 
         Returns:
             Dicts with ``source``, ``file_name``, ``source_root``,
@@ -917,11 +1016,61 @@ Trả lời bằng ID các tài liệu hữu ích, cách nhau bởi dấu phẩy
                 })
                 entry["chunks"] += 1
             cards = getattr(self, "_cards", None) or {}
-            with_card = {card.metadata.get("document_key") for card in cards.values()}
+            card_text = {card.metadata.get("document_key"): card.page_content for card in cards.values()}
         return [
-            {**entry, "has_card": key in with_card}
+            {
+                **entry,
+                "has_card": key in card_text,
+                **({"card": card_text.get(key)} if include_cards else {}),
+            }
             for key, entry in sorted(documents.items())
         ]
+
+    def document_text(self, document: str) -> Optional[Dict[str, Any]]:
+        """
+        The indexed text of one document, rebuilt from its passages in order.
+
+        Args:
+            document: Its ``source`` as ``list_documents`` gives it, or its
+                ``file_name`` when no source matches
+
+        Returns:
+            Dict with ``source``, ``file_name`` and ``text``; None when no
+            document matches
+
+        Raises:
+            ValueError: the file name belongs to several documents
+        """
+        with self._index_lock.read():
+            chunks = [
+                chunk for chunk in self._chunks
+                if str((chunk.metadata or {}).get("source") or "") == document
+            ]
+            if not chunks:
+                chunks = [chunk for chunk in self._chunks if (chunk.metadata or {}).get("file_name") == document]
+        if not chunks:
+            return None
+        sources = sorted({str(chunk.metadata.get("source") or "") for chunk in chunks})
+        if len(sources) > 1:
+            raise ValueError(f"{document!r} names {len(sources)} documents, give one source: {sources}")
+
+        # Children carry their parent passage; parents follow the chunk order.
+        passages, seen = [], set()
+        for chunk in sorted(chunks, key=lambda chunk: chunk.metadata.get("chunk_index", 0)):
+            metadata = chunk.metadata
+            parent_id = metadata.get("parent_id")
+            if parent_id in seen:
+                continue
+            if parent_id and metadata.get("parent_text"):
+                seen.add(parent_id)
+                passages.append((metadata.get("parent_start_index"), metadata["parent_text"]))
+            else:
+                passages.append((None if parent_id else metadata.get("start_index"), chunk.page_content))
+        return {
+            "source": chunks[0].metadata.get("source"),
+            "file_name": chunks[0].metadata.get("file_name"),
+            "text": _join_passages(passages, self.text_splitter.chunk_overlap),
+        }
 
     def _write_cards(self, all_docs: List[Document], reuse: bool = True) -> List[Document]:
         """
@@ -990,17 +1139,28 @@ Trả lời bằng ID các tài liệu hữu ích, cách nhau bởi dấu phẩy
             self._refresh_retriever()
             return 0
 
-        # Split into chunks (contextual or standard)
+        # Track the originating input separately from public metadata. Pages
+        # can have the same source, offsets and text but different context.
+        split = self.text_splitter.split_documents
         if self._contextual_chunker:
             logger.info("Using contextual retrieval chunking")
-            chunks = self._contextual_chunker.split(all_docs)
+            split = self._contextual_chunker.split
+        parent_pages = []
+        if self.use_late_chunking:
+            chunks = []
+            for page, doc in enumerate(all_docs):
+                parents = split([doc])
+                chunks.extend(parents)
+                parent_pages.extend([page] * len(parents))
         else:
-            chunks = self.text_splitter.split_documents(all_docs)
+            chunks = split(all_docs)
 
         # Enhance metadata if enabled
         if self._metadata_enhancer:
             logger.info(f"Enhancing metadata for {len(chunks)} chunks")
             chunks = self._metadata_enhancer.enhance(chunks)
+            if self.use_late_chunking and len(chunks) != len(parent_pages):
+                raise ValueError("Metadata enhancement changed the number of parent chunks")
 
         # Small child chunks are what gets searched. Each one carries its parent
         # chunk (stable id + text), so use_parent_context can hand the LLM the
@@ -1010,15 +1170,22 @@ Trả lời bằng ID các tài liệu hữu ích, cách nhau bởi dấu phẩy
             chunk_overlap=self.text_splitter.chunk_overlap,
         )
         child_chunks = []
-        for parent in chunks:
+        child_pages = []
+        for index, parent in enumerate(chunks):
             parent_id = self._parent_id(parent)
+            # The child's start_index is its offset in the parent; the parent's
+            # own offset lets document_text put the passages back together.
+            parent_start = (parent.metadata or {}).get("start_index")
             for child in child_splitter.split_documents([parent]):
                 child.metadata = {
                     **child.metadata,
                     "parent_id": parent_id,
                     "parent_text": parent.page_content,
+                    **({"parent_start_index": parent_start} if parent_start is not None else {}),
                 }
                 child_chunks.append(child)
+                if self.use_late_chunking:
+                    child_pages.append(parent_pages[index])
 
         # Use child chunks for retrieval if any were created,
         # otherwise fall back to the parent chunks themselves
@@ -1034,16 +1201,30 @@ Trả lời bằng ID các tài liệu hữu ích, cách nhau bởi dấu phẩy
         if drops and any(not chunk.metadata.get("chunk_id") for chunk in self._chunks
                          if any(metadata_matches(chunk.metadata, f) for f, _ in drops)):
             raise RuntimeError("Legacy chunks lack stable IDs; migrate before replacement")
-        fresh = [chunk for chunk in retrieval_chunks if chunk.metadata["chunk_id"] not in old_ids]
         old_by_id = {chunk.metadata.get("chunk_id"): chunk for chunk in self._chunks}
-        # Stable IDs may be reused with changed metadata; update those payloads too.
-        changed = [chunk for chunk in retrieval_chunks
-                   if chunk.metadata["chunk_id"] in old_by_id
-                   and chunk.metadata != old_by_id[chunk.metadata["chunk_id"]].metadata]
+        vectors = None
+        if self.use_late_chunking:
+            vectors = self._late_chunk_vectors(all_docs, retrieval_chunks, child_pages or parent_pages)
+        fresh = []
+        fresh_vectors = [] if vectors is not None else None
+        # Even a byte-identical passage can have a new contextual vector
+        # when another part of its page changes. Its stable ID cannot tell.
+        changed = []
+        changed_vectors = [] if vectors is not None else None
+        for idx, chunk in enumerate(retrieval_chunks):
+            cid = chunk.metadata["chunk_id"]
+            if cid not in old_ids:
+                fresh.append(chunk)
+                if fresh_vectors is not None:
+                    fresh_vectors.append(vectors[idx])
+            elif vectors is not None or chunk.metadata != old_by_id[cid].metadata:
+                changed.append(chunk)
+                if changed_vectors is not None:
+                    changed_vectors.append(vectors[idx])
         fresh_ids = [chunk.metadata["chunk_id"] for chunk in fresh]
         try:
-            self._add_chunks_to_vector_store(fresh)
-            self._add_chunks_to_vector_store(changed)
+            self._add_chunks_to_vector_store(fresh, fresh_vectors)
+            self._add_chunks_to_vector_store(changed, changed_vectors)
             self.vector_store.persist()
         except Exception:
             if fresh_ids and self._journal is None:
@@ -1098,16 +1279,84 @@ Trả lời bằng ID các tài liệu hữu ích, cách nhau bởi dấu phẩy
             parents.append(Document(page_content=parent_text, metadata=kept))
         return parents
 
-    def _add_chunks_to_vector_store(self, chunks: List[Document]) -> None:
-        """Add chunks with stable IDs when available."""
+    def _add_chunks_to_vector_store(
+        self, chunks: List[Document], vectors: Optional[List[List[float]]] = None
+    ) -> None:
+        """Add chunks with stable IDs when available (and their vectors, when already computed)."""
         if not chunks:
             return
 
         ids = [chunk.metadata.get("chunk_id") for chunk in chunks]
-        if all(ids):
-            self.vector_store.add_documents(chunks, ids=ids)
-        else:
-            self.vector_store.add_documents(chunks)
+        self.vector_store.add_documents(chunks, ids=ids if all(ids) else None, vectors=vectors)
+
+    def _late_chunk_vectors(
+        self, docs: List[Document], chunks: List[Document], page_indices: Optional[List[int]] = None
+    ) -> Optional[List[List[float]]]:
+        """
+        Vectors of ``chunks`` read within their whole document (late chunking).
+
+        A chunk whose place in its document is unknown, or whose text is not
+        found there (contextual chunking rewrites it), is embedded alone.
+        None when the embedding model cannot be read token by token.
+        """
+        if self._late_chunker is None:
+            self._late_chunker = late_chunker_for(
+                self.embeddings.embeddings, max_tokens=self.late_chunking_max_tokens,
+            ) or False
+            if not self._late_chunker:
+                logger.warning("Late chunking needs a local HuggingFace embedding model: chunks embedded alone")
+        if not self._late_chunker:
+            return None
+
+        # Callers with already-split chunks may lack the original page index.
+        # In that case accept only a unique match, never the first of many.
+        if page_indices is not None and len(page_indices) != len(chunks):
+            raise ValueError("Expected one page index per chunk")
+        spans: Dict[int, List[tuple]] = {}
+        for i, chunk in enumerate(chunks):
+            metadata = chunk.metadata or {}
+            start = _chunk_offset(metadata)
+            if start is None:
+                continue
+            end = start + len(chunk.page_content)
+            if page_indices is None:
+                matches = [d for d, doc in enumerate(docs)
+                           if doc.metadata.get("source") == metadata.get("source")
+                           and all(metadata.get(k) == v for k, v in doc.metadata.items())
+                           and doc.page_content[start:end] == chunk.page_content]
+                if len(matches) != 1:
+                    continue
+                d = matches[0]
+            else:
+                d = page_indices[i]
+                if type(d) is not int or not 0 <= d < len(docs):
+                    raise ValueError("Invalid page index")
+                if docs[d].page_content[start:end] != chunk.page_content:
+                    continue
+            spans.setdefault(d, []).append((i, (start, end)))
+
+        vectors: List[Optional[List[float]]] = [None] * len(chunks)
+        with step("late_chunking", input={"documents": len(spans), "chunks": len(chunks)}):
+            for d, items in spans.items():
+                pooled = self._late_chunker.embed_spans(docs[d].page_content, [span for _, span in items])
+                for (i, _), vector in zip(items, pooled, strict=True):
+                    vectors[i] = vector
+        alone = [i for i, vector in enumerate(vectors) if vector is None]
+        if alone:
+            logger.info(f"Late chunking: {len(alone)} of {len(chunks)} chunks embedded alone")
+        weight = self.late_chunking_chunk_weight
+        # With a chunk weight every chunk is also embedded alone; otherwise only those without a vector.
+        own = [i for i in range(len(chunks)) if weight > 0 or vectors[i] is None]
+        embedded = self.embeddings.embed_documents([chunks[i].page_content for i in own]) if own else []
+        for i, vector in zip(own, embedded, strict=True):
+            if vectors[i] is None:
+                vectors[i] = vector
+            else:
+                if np.shape(vector) != np.shape(vectors[i]):
+                    raise ValueError("Chunk and contextual embeddings must have the same dimension")
+                mixed = weight * np.asarray(vector) + (1 - weight) * np.asarray(vectors[i])
+                vectors[i] = (mixed / (np.linalg.norm(mixed) or 1.0)).tolist()
+        return vectors
 
     def _refresh_retriever(self) -> None:
         """Refresh hybrid/reranking retriever state from current chunks."""

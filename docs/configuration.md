@@ -60,6 +60,9 @@ subject to the selected provider's retention and privacy policy.
 # Default embedding settings
 DEFAULT_EMBEDDING_PROVIDER=huggingface
 DEFAULT_EMBEDDING_MODEL=BAAI/bge-m3
+# Device for local embedding models (cpu, cuda, mps; default: cuda when available).
+# On a 4 GB GPU bge-m3 and the reranker do not fit together: put embeddings on cpu.
+# EMBEDDING_DEVICE=cpu
 
 # Cross-encoder the API reranks with (ENABLE_RERANKING=true)
 DEFAULT_RERANKER_MODEL=AITeamVN/Vietnamese_Reranker
@@ -95,11 +98,55 @@ RETRIEVAL_K=5
 
 # Features
 ENABLE_HYBRID_SEARCH=true
+RAG_BM25_ENGINE=legacy
 ENABLE_RERANKING=true
 ENABLE_PARENT_CONTEXT=true   # return parent chunks (about 2x context, much better recall)
 ENABLE_DOCUMENT_CARDS=true  # one LLM card per document at ingest, for questions across documents
 ENABLE_GRAPH=false          # knowledge graph + community reports at ingest (GraphRAG, "graph" extra)
+ENABLE_LATE_CHUNKING=false  # chunk vectors read within the whole document (local models; index again after changing)
+# LATE_CHUNKING_MAX_TOKENS=512     # tokens read at once (0: the model's limit)
+# LATE_CHUNKING_CHUNK_WEIGHT=0.7   # share of each chunk read alone (0: pure late chunking)
 ```
+
+Set `LATE_CHUNKING_MAX_TOKENS` to a positive integer or use `0` for the
+encoder's limit. Negative limits are rejected before indexing. The encoder
+must have space for at least one content token after special tokens and must
+return one finite vector of the same dimension per token in every window.
+Pooling keeps a running sum and count per chunk. Each overlap contributes
+once. Token offsets and the encoder input IDs still scale with page length.
+
+Each input page keeps its own context even if another page has the same
+source, offset and passage. Page positions are local to the indexing call
+and stay out of stored metadata. A rewritten passage without a matching
+offset is embedded on its own. Reindexing with late chunking recomputes
+and writes vectors for unchanged passages too, because neighboring text
+can change their meaning. Reindex the full source after changing settings.
+
+When providing vectors to `VectorStoreManager.add_documents`, pass exactly one
+finite vector per document. Each vector must fit float32 and match the index
+dimension. Boolean values are invalid as vector components or IDs. Omit `ids`
+for generated IDs or supply one distinct ID per document. Use string IDs for
+portability. Qdrant uses nonnegative integers as uint64 point IDs and maps
+negative integers like their string representation. It checks
+uniqueness after conversion to point IDs. The manager checks the
+whole vector batch before sending the first 64 points or deleting FAISS entries.
+Precomputed Qdrant writes read the collection schema to check its dimension.
+These checks cover malformed inputs. Use the Qdrant transaction journal for
+recovery from an interrupted network write.
+
+### BM25 engine
+
+`RAG_BM25_ENGINE` accepts `legacy` (default), `postings`, `compact`, `compact_prefix`
+and the experimental `packed` option. Set it before startup. Each knowledge base builds
+its own indexes for accented and folded queries when hybrid search is enabled.
+The packed engine reuses unchanged text frequencies on refresh and rebuilds both
+posting buffers. Existing readers keep their previous buffers.
+
+The packed builder rejects a channel if its estimated payload, offsets, cursor and
+denominator exceed 256 MiB. Python objects, temporary arrays, the other channel and
+previous generations use additional memory. Test on an isolated copy with journaling
+enabled before changing a deployment. To revert, restore the previous setting and
+restart. BM25 indexes are rebuilt from stored chunks at startup.
 
 ### Knowledge bases
 

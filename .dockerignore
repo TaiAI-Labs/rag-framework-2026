@@ -44,3 +44,6 @@ build
 **/*.sqlite3*
 **/auth.json
 security-reports
+
+# Private local review material
+Kho sách mẫu/

@@ -1,5 +1,74 @@
 # Qdrant transport stability and NLI pilot containment — 2026-12-03
 
+## Local client lifecycle experiment
+
+One Qdrant manager and its nested siblings share a client and a search limit.
+First use is serialized. An owner close or collection drop waits for admitted
+operations, including queued searches and journal reads or rollback writes.
+New calls wait while draining. Closing a sibling detaches only that manager.
+Dropping a collection detaches its aliases. A memory-backed owner retains the
+shared client on drop so the other collections survive. Closing the owner
+releases the client and therefore ends an in-memory database.
+
+Set `RAG_QDRANT_MAX_INFLIGHT` before constructing the owner. The default
+`0` sets no concurrency limit. A positive integer caps simultaneous manager
+searches across the family, including query embedding and LangChain retriever
+invocation. It does not limit writes or replace a request deadline. Waiting
+for a slot consumes wall time. Each independent owner has a separate limit.
+Errors propagate to the caller on the first attempt. No HTTP timeout, pool
+or retry settings are changed.
+
+Acquire a new LangChain retriever after close or drop. Old retrievers fail
+without reopening a collection. A cancelled async call can leave a worker
+running until its synchronous request finishes. Close waits for that worker.
+Raw handles from `.store` or `.store.client` are outside the lifetime guarantee.
+Use `with manager.borrow_qdrant_client() as client` for synchronous direct
+operations and keep the handle inside that block. Do not close or drop from
+inside an active call. Use the application transaction lock for multi-step
+logical updates and coordinate application shutdown with ingestion.
+
+Run `python -m pytest -q tests/test_qdrant_access.py tests/test_index_transaction.py tests/test_combined_retrieval_transaction.py`.
+Server cases use a disposable `QDRANT_TEST_URL`. The fault injection cases
+exercise lifecycle invariants. They cannot establish the cause of the
+intermittent REST ReadError (#21) or ReadTimeout (#15).
+
+## Isolated loopback transport comparison
+
+The dedicated 10k retrieval and 100k transaction diagnostics use three arms.
+The service is fixed at `http://127.0.0.1:6333`. Only the benchmark process
+can opt in. Production does not read the benchmark transport variable.
+
+| Arm | Maximum connections | Maximum idle connections |
+| --- | ---: | ---: |
+| `default` | Client default | Client default |
+| `no_keepalive` | 100 | 0 |
+| `retain` | Unlimited | 100 |
+
+For qdrant-client 1.20.0, the default on 127.0.0.1 is unlimited connections
+and zero idle connections. The historical second arm therefore changes
+capacity on this host. The third arm holds capacity fixed and changes idle
+reuse. Do not assume these defaults for another host or library version.
+Each report stores the requested override, versions and mode. The application
+client, request deadlines, transaction workload and acceptance rules stay fixed.
+
+Request and cleanup diagnostics retain up to eight nested exception types,
+including numeric OS error codes if present. They omit exception messages and
+request bodies. A failed benchmark remains failed after successful cleanup.
+Use the phase and cycle to distinguish ingestion, concurrent requests,
+rollback and cleanup. Inspect `index_recovery_required` before interpreting
+collection status after a failed mixed workload. A green collection can still
+contain uncommitted points.
+
+A controlled two-thread experiment on a disposable Qdrant 1.20.3 service
+reproduced a connection closing while a second request was active under both
+zero-idle configurations with httpx 0.29.0 and httpcore 1.0.9. Keeping idle
+connections avoided that particular interleaving's read error. This experiment
+imposed a specific order of events. It cannot determine the cause of past
+runner failures or establish a rate of spontaneous timeouts. Keep #15 and
+#21 separate and retain all incomplete measurements.
+
+## Historical measurements
+
 1b96f6f3: 14 workflows complete (7 pass, 6 fail, 1 skip). CI, quality, recovery, library, real concurrency, mixed and transaction A/B pass. Retrieval load 47032629191 fails 10k only (job 144001097524, HTTPX ReadError errno 9 Bad file descriptor); 50k and 100k pass. Sustained 47032629265 fails 100k/80, legacy, five cycles/eight workers (job 144001078751, two ReadTimeouts ~5.62 s, collection green, 100000 points, 80192 indexed). Three other sustained jobs pass. No confirmed causal link between transport errors, pool reuse, indexing or runner load. Both failed jobs installed qdrant-client 1.20.0, httpx 0.29.0, httpcore 1.0.9, langchain-qdrant 1.1.0. No dependency downgrade, timeout increase, retry, workload reduction or production changes.
 
 Add isolated A/B at exactly the failed workload sizes with default REST and no keepalive (100 max connections, zero idle reuse), two workloads/four jobs. Qdrant client documents passing additional kwargs to REST client. Existing workflows use default unchanged. Patch scoped only to benchmark process and loopback service, no credentials, preserve sibling ownership; failure propagates, no fallback. Report installed transport versions, partial successful modes and failed worker return code. Mixed failure profiling retained. No candidate promotion based on one run; distinguish environment, connection reuse, index status and actual latency; if no benefit, reject no-keepalive. Existing server image and client pins, workloads, thresholds and CI gates remain unchanged.

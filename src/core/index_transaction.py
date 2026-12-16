@@ -32,9 +32,14 @@ class IndexJournal:
     def __init__(self, path, stores):
         self.path = Path(path).resolve()
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        stores = tuple(stores)
         self.stores = {s.config.collection_name: s for s in stores}
         if not self.stores or any(s.config.provider != "qdrant" for s in stores):
             raise ValueError("Transactional indexing requires Qdrant")
+        if len(self.stores) != len(stores):
+            raise ValueError("Journal collections must be distinct")
+        if any(s._journal is not None and not s._journal.closed for s in stores):
+            raise IndexRecoveryRequired("Store already has a journal owner")
         identity = [
             (name, s.config.url or os.getenv("QDRANT_URL", ""),
              str(Path(s.config.persist_directory).resolve()) if s.config.persist_directory else "")
@@ -73,6 +78,10 @@ class IndexJournal:
 
     @contextmanager
     def _db(self):
+        # A different owner may have acquired the lease since close(). In
+        # particular, never replay or clear its pending transaction.
+        if self.closed:
+            raise IndexRecoveryRequired("Index journal lease has been released")
         db = sqlite3.connect(self.path, timeout=10)
         try:
             db.execute("PRAGMA synchronous=FULL")
@@ -80,6 +89,10 @@ class IndexJournal:
                 yield db
         finally:
             db.close()
+
+    @property
+    def closed(self):
+        return self._lease.closed
 
     def close(self):
         if self.active:
@@ -106,8 +119,10 @@ class IndexJournal:
     def before_points(self, store, ids=None, selector=None):
         if not self.active:
             raise IndexRecoveryRequired("Mutation outside index transaction")
-        client = store.store.client
-        name = store.config.collection_name
+        with store.borrow_qdrant_client() as client:
+            self._capture_points(client, store.config.collection_name, ids, selector)
+
+    def _capture_points(self, client, name, ids, selector):
         if ids is not None:
             ids = list(dict.fromkeys(ids))
             for start in range(0, len(ids), 128):
@@ -140,14 +155,15 @@ class IndexJournal:
             from qdrant_client import models
 
             store = self.stores[record["store"]]
-            client, name = store.store.client, store.config.collection_name
-            old = record["old"]
-            if old:
-                client.upsert(name, points=[models.PointStruct(**point) for point in old], wait=True)
-            original = {point["id"] for point in old}
-            inserted = [point_id for point_id in record["ids"] if point_id not in original]
-            if inserted:
-                client.delete(name, models.PointIdsList(points=inserted), wait=True)
+            name = store.config.collection_name
+            with store.borrow_qdrant_client() as client:
+                old = record["old"]
+                if old:
+                    client.upsert(name, points=[models.PointStruct(**point) for point in old], wait=True)
+                original = {point["id"] for point in old}
+                inserted = [point_id for point_id in record["ids"] if point_id not in original]
+                if inserted:
+                    client.delete(name, models.PointIdsList(points=inserted), wait=True)
         elif record["kind"] == "file":
             path = Path(record["path"])
             if record["old"] is None:

@@ -1,12 +1,22 @@
 """Local source-bound two-reviewer extractive evaluation, not identity verification."""
 from hashlib import sha256
 import json
+import unicodedata
 
 from src.books.windowed_summary import reduce_windows, summarize_windows
 from src.core.book_intelligence import _check_chapters, _spans, analyze_book, digest
 
 LABELS = frozenset(("important", "other", "uncertain"))
 MAX_REVIEW_SENTENCES = 512
+
+
+def _reviewer_identity(value):
+    """Compare declared aliases consistently without rewriting the submissions."""
+    if (not isinstance(value, str) or not value.strip() or value != value.strip()
+            or len(value) > 128
+            or any(unicodedata.category(c) in {"Cc", "Cf", "Cs"} for c in value)):
+        raise ValueError("Invalid reviewer declaration")
+    return " ".join(unicodedata.normalize("NFKC", value).casefold().split())
 
 
 def prepare_review(chapters, work):
@@ -41,17 +51,14 @@ def prepare_review(chapters, work):
 def _labels(review, bundle, ids):
     if not isinstance(review, dict) or set(review) != {"reviewer_id", "bundle_digest", "labels"}:
         raise ValueError("Invalid review record")
-    reviewer = review["reviewer_id"]
-    if (not isinstance(reviewer, str) or not reviewer.strip()
-            or reviewer != reviewer.strip() or len(reviewer) > 128 or "\x00" in reviewer):
-        raise ValueError("Invalid reviewer declaration")
+    reviewer = _reviewer_identity(review["reviewer_id"])
     if review["bundle_digest"] != bundle["digest"]:
         raise ValueError("Stale review digest")
     labels = review["labels"]
     if (not isinstance(labels, dict) or set(labels) != ids
             or any(not isinstance(v, str) or v not in LABELS for v in labels.values())):
         raise ValueError("Incomplete or invalid labels")
-    return reviewer.casefold(), labels
+    return reviewer, labels
 
 
 def evaluate_review(chapters, work, reviews, *, sections=4):

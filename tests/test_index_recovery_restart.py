@@ -1,0 +1,293 @@
+"""Loss of the Qdrant response during rollback must not lose the undo log."""
+from contextlib import closing
+import os
+import sqlite3
+import uuid
+
+import pytest
+from langchain_core.documents import Document
+
+from src.core.index_transaction import IndexJournal, IndexRecoveryRequired
+from src.core.vector_store import VectorStoreManager
+from tests.test_graph_index import make_rag
+
+
+def pipeline(monkeypatch, tmp_path, **kwargs):
+    return make_rag(
+        monkeypatch, tmp_path, provider="qdrant", use_graph=False,
+        transaction_journal_path=str(tmp_path / "undo.sqlite3"), **kwargs,
+    )[0]
+
+
+def counts(tmp_path):
+    with closing(sqlite3.connect(tmp_path / "undo.sqlite3")) as db:
+        return (db.execute("SELECT COUNT(*) FROM tx").fetchone()[0],
+                db.execute("SELECT COUNT(*) FROM undo").fetchone()[0])
+
+
+def test_released_lease_cannot_clear_the_replacement_owners_work(monkeypatch, tmp_path):
+    stale = pipeline(monkeypatch, tmp_path)
+    stale.close_transaction_journal()
+    stale.close_transaction_journal()
+    stale.vector_store.close()
+    current = pipeline(monkeypatch, tmp_path)
+    try:
+        with pytest.raises(IndexRecoveryRequired):
+            stale.list_documents()
+        with pytest.raises(IndexRecoveryRequired):
+            stale._journal.begin()
+        current._journal.begin()
+        current.vector_store.add_documents([Document(page_content="new")], ids=["1"])
+        assert counts(tmp_path) == (1, 1)
+        with pytest.raises(IndexRecoveryRequired):
+            stale._journal.recover()
+        assert counts(tmp_path) == (1, 1)
+        current._journal.commit()
+        assert current.vector_store.count() == 1
+    finally:
+        if current._journal.active:
+            current._journal.recover()
+        current.close_transaction_journal()
+        current.vector_store.close()
+
+
+def test_failed_restore_releases_owned_client_even_with_live_traceback(monkeypatch, tmp_path):
+    def fail(self, **kwargs):
+        _ = self.vector_store.store
+        raise RuntimeError("simulated cold start failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("src.rag.advanced_rag.AdvancedRAG._restore_from_vector_store", fail)
+        with pytest.raises(RuntimeError, match="cold start") as first:
+            pipeline(monkeypatch, tmp_path)
+    # Retaining a traceback must not keep the embedded Qdrant directory locked.
+    reopened = pipeline(monkeypatch, tmp_path)
+    try:
+        assert first.value.__traceback__ is not None
+        assert reopened.num_chunks == 0
+    finally:
+        reopened.close_transaction_journal()
+        reopened.vector_store.close()
+
+
+@pytest.mark.parametrize("server", [
+    False,
+    pytest.param(True, marks=pytest.mark.skipif(
+        not os.getenv("QDRANT_TEST_URL"), reason="requires isolated Qdrant service")),
+])
+@pytest.mark.parametrize("created", [False, True])
+def test_catalog_rebuild_after_collection_create_timeout(monkeypatch, tmp_path, server, created):
+    """A lost create response must not acknowledge events or trigger a blind retry."""
+    from qdrant_client import QdrantClient
+    from src.core.index_outbox import IndexOutboxWorker
+    from src.core.knowledge_catalog import KnowledgeCatalog
+    from src.core.knowledge_rag_sink import AdvancedRAGCatalogSink
+    from src.core.knowledge_recovery import backup_catalog, restore_catalog
+
+    options = dict(collection_name="catalog_restart_" + uuid.uuid4().hex, use_hybrid=True,
+                   use_reranking=False, use_parent_context=False)
+    if server:
+        options["vector_store_url"] = os.environ["QDRANT_TEST_URL"]
+    catalog = KnowledgeCatalog(tmp_path / "catalog")
+    original = pipeline(monkeypatch, tmp_path, **options)
+    try:
+        sink = AdvancedRAGCatalogSink(catalog, original)
+        catalog.put("old.txt", b"committed alpha")
+        catalog.put("removed.txt", b"retired")
+        assert IndexOutboxWorker(catalog, sink).drain() == 2
+        catalog.archive("removed.txt")
+        catalog.put("new.txt", b"pending beta")
+        backup_catalog(catalog, tmp_path / "snapshot.sqlite3")
+        original.vector_store.drop()
+    finally:
+        original.close_transaction_journal()
+        original.vector_store.close()
+
+    restored = restore_catalog(tmp_path / "snapshot.sqlite3", tmp_path / "restored")
+    create = QdrantClient.create_collection
+    attempts = []
+    timeout = TimeoutError("lost create response")
+
+    def interrupt(client, *args, **kwargs):
+        attempts.append(kwargs["collection_name"])
+        if created:
+            create(client, *args, **kwargs)
+        raise timeout
+
+    with monkeypatch.context() as patch:
+        patch.setattr(QdrantClient, "create_collection", interrupt)
+        with pytest.raises(RuntimeError, match="Could not restore vector index") as failed:
+            pipeline(patch, tmp_path, **options)
+    assert failed.value.__cause__ is timeout
+    assert attempts == [options["collection_name"]]
+    assert counts(tmp_path) == (0, 0)
+    assert restored.pending_index_count() == 2
+
+    # Keep the failed traceback live through a separate, explicit restart.
+    with monkeypatch.context() as patch:
+        def record(client, *args, **kwargs):
+            attempts.append(kwargs["collection_name"])
+            return create(client, *args, **kwargs)
+
+        patch.setattr(QdrantClient, "create_collection", record)
+        recovered = pipeline(patch, tmp_path, **options)
+    try:
+        assert len(attempts) == (1 if created else 2)
+        assert failed.value.__traceback__ is not None
+        sink = AdvancedRAGCatalogSink(restored, recovered)
+        assert sink.reconcile()["queued"] == 1
+        assert IndexOutboxWorker(restored, sink).drain() == 3
+        assert restored.pending_index_count() == 0
+        assert recovered.vector_store.count() == recovered.num_chunks == 2
+        assert {d.page_content for d in recovered.vector_store.get_all_documents()} == {
+            "committed alpha", "pending beta"}
+        assert sink.reconcile() == {"queued": 0, "orphan_keys": []}
+        assert counts(tmp_path) == (0, 0)
+    finally:
+        recovered.close_transaction_journal()
+        try:
+            if server:
+                recovered.vector_store.drop()
+        finally:
+            recovered.vector_store.close()
+
+
+def test_cannot_replace_live_journal_through_another_path(monkeypatch, tmp_path):
+    owner = pipeline(monkeypatch, tmp_path)
+    second_path = tmp_path / "another.sqlite3"
+    try:
+        with pytest.raises(IndexRecoveryRequired, match="already has"):
+            IndexJournal(second_path, [owner.vector_store])
+        assert owner.vector_store._journal is owner._journal
+        assert not second_path.exists()
+        owner.add_texts(["committed"])
+        assert owner.vector_store.count() == 1
+    finally:
+        owner.close_transaction_journal()
+        owner.vector_store.close()
+
+
+def test_duplicate_collection_aliases_are_rejected_before_recovery(monkeypatch, tmp_path):
+    owner = pipeline(monkeypatch, tmp_path)
+    store = owner.vector_store
+    try:
+        alias = store.sibling(store.config.collection_name)
+        with pytest.raises(ValueError, match="distinct"):
+            IndexJournal(tmp_path / "another.sqlite3", (s for s in (store, alias)))
+        assert alias._journal is None
+        assert store._journal is owner._journal
+    finally:
+        owner.close_transaction_journal()
+        store.close()
+
+
+def test_failed_restore_keeps_primary_error_when_close_fails(monkeypatch, tmp_path):
+    primary = TimeoutError("restore")
+
+    def fail(*args, **kwargs):
+        raise primary
+
+    def close(*args):
+        raise OSError("secondary")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("src.rag.advanced_rag.AdvancedRAG._restore_from_vector_store", fail)
+        patch.setattr(VectorStoreManager, "close", close)
+        with pytest.raises(TimeoutError) as thrown:
+            pipeline(monkeypatch, tmp_path)
+        assert thrown.value is primary
+        if hasattr(primary, "add_note"):
+            assert primary.__notes__ == ["Vector store cleanup failed: OSError"]
+    reopened = pipeline(monkeypatch, tmp_path)
+    reopened.close_transaction_journal()
+    reopened.vector_store.close()
+
+
+@pytest.mark.parametrize("server", [
+    False,
+    pytest.param(True, marks=pytest.mark.skipif(
+        not os.getenv("QDRANT_TEST_URL"), reason="requires isolated Qdrant service")),
+])
+def test_lost_delete_ack_during_rollback_preserves_all_batches_on_restart(
+    monkeypatch, tmp_path, server,
+):
+    options = {"collection_name": "recovery_" + uuid.uuid4().hex}
+    if server:
+        options["vector_store_url"] = os.environ["QDRANT_TEST_URL"]
+    rag = pipeline(monkeypatch, tmp_path, **options)
+    try:
+        with rag._index_transaction():
+            rag.vector_store.add_documents([Document(page_content="original")], ids=["0"])
+        client = rag.vector_store.store.client
+        delete = client.delete
+        attempts = []
+
+        def lost_ack(*args, **kwargs):
+            delete(*args, **kwargs)
+            attempts.append(True)
+            raise TimeoutError("lost delete acknowledgement")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(client, "delete", lost_ack)
+            with pytest.raises(IndexRecoveryRequired, match="rollback failed"):
+                with rag._index_transaction():
+                    rag.vector_store.add_documents(
+                        [Document(page_content=f"replacement {i}") for i in range(260)],
+                        ids=[str(i) for i in range(260)],
+                    )
+                    raise TimeoutError("lost upsert acknowledgement")
+        assert attempts == [True]
+        assert counts(tmp_path) == (1, 3)
+        assert rag.index_recovery_required
+        with pytest.raises(IndexRecoveryRequired):
+            rag.retrieve("original")
+        with pytest.raises(IndexRecoveryRequired):
+            rag.add_texts(["should not commit"])
+        rag.close_transaction_journal()
+        rag.vector_store.close()
+
+        # A second interruption during startup must release the lease and any
+        # client created by recovery, without discarding even the last batch.
+        with monkeypatch.context() as patch:
+            def stop_replay(journal, record):
+                with journal.stores[record["store"]].borrow_qdrant_client():
+                    raise TimeoutError("offline during startup")
+
+            patch.setattr("src.core.index_transaction.IndexJournal._undo", stop_replay)
+            with pytest.raises(TimeoutError, match="offline during startup") as failure:
+                pipeline(monkeypatch, tmp_path, **options)
+        assert counts(tmp_path) == (1, 3)
+        rag = pipeline(monkeypatch, tmp_path, **options)
+        assert failure.value.__traceback__ is not None
+        assert counts(tmp_path) == (0, 0)
+        assert not rag.index_recovery_required
+        assert rag.num_chunks == rag.vector_store.count() == 1
+        assert [doc.page_content for doc in rag.retrieve("original")] == ["original"]
+    finally:
+        rag.close_transaction_journal()
+        try:
+            if server:
+                rag.vector_store.drop()
+        finally:
+            rag.vector_store.close()
+
+
+def test_constructor_failure_does_not_close_borrowed_store(monkeypatch, tmp_path):
+    from tests.fakes import fake_embeddings_manager
+
+    owner = VectorStoreManager("qdrant", fake_embeddings_manager(), url=":memory:")
+    try:
+        owner.add_documents([Document(page_content="keep this")])
+        client = owner.store.client
+        with monkeypatch.context() as patch:
+            def fail(*args, **kwargs):
+                raise RuntimeError("borrowed store error")
+            patch.setattr("src.rag.advanced_rag.AdvancedRAG._restore_from_vector_store", fail)
+            with pytest.raises(RuntimeError, match="borrowed store error"):
+                pipeline(monkeypatch, tmp_path, vector_store=owner)
+        assert owner.store.client is client
+        assert owner.count() == 1
+        owner.add_documents([Document(page_content="still usable")])
+        assert owner.count() == 2
+    finally:
+        owner.close()
