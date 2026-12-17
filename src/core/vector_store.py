@@ -58,6 +58,12 @@ def qdrant_point_id(doc_id: Any):
         return str(uuid.uuid5(QDRANT_ID_NAMESPACE, text))
 
 
+def delete_qdrant_collection(client, name: str) -> None:
+    """Require the single collection delete request to be acknowledged."""
+    if client.delete_collection(name) is not True:
+        raise RuntimeError("Qdrant did not confirm collection deletion")
+
+
 def _validate_dense_vectors(vectors, dimension=None):
     """Check the entire input before replacing IDs or sending the first batch."""
     import numpy as np
@@ -685,7 +691,7 @@ class VectorStoreManager:
             raise ValueError("Cannot drop an embedded Qdrant alias")
         try:
             collection.close()
-            client.delete_collection(name)
+            delete_qdrant_collection(client, name)
         except BaseException as exc:
             # A closed collection may still be registered. Discard the shared
             # client so siblings can reopen cleanly.
@@ -704,16 +710,19 @@ class VectorStoreManager:
             with access.exclusive():
                 client = access.client or (self._client_owner or self).store.client
                 local = self._embedded_qdrant(client)
-                if client.collection_exists(name):
+                exists = client.collection_exists(name)
+                # A lost acknowledgement can mean the collection is already gone.
+                # Retire every handle for this name before sending the delete so
+                # an old retriever cannot reach a later collection with that name.
+                access.invalidate(name)
+                if exists:
                     if local is None:
-                        client.delete_collection(name)
+                        delete_qdrant_collection(client, name)
                     else:
                         self._drop_embedded_collection(client, local, name)
                 # Closing a memory client would erase every other collection.
                 if self._client_owner is None and self.config.url != ":memory:":
                     self._release_qdrant()
-                else:
-                    access.invalidate(name)
                 if local is not None:
                     self._check_collection_removed(local, name)
             return

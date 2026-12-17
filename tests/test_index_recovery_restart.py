@@ -272,6 +272,67 @@ def test_lost_delete_ack_during_rollback_preserves_all_batches_on_restart(
             rag.vector_store.close()
 
 
+@pytest.mark.parametrize("server", [
+    False,
+    pytest.param(True, marks=pytest.mark.skipif(
+        not os.getenv("QDRANT_TEST_URL"), reason="requires isolated Qdrant service")),
+])
+@pytest.mark.parametrize("applied", [False, True])
+def test_ingest_timeout_in_second_batch_reverts_partial_writes_across_restart(
+    monkeypatch, tmp_path, server, applied,
+):
+    options = {"collection_name": "partial_" + uuid.uuid4().hex}
+    if server:
+        options["vector_store_url"] = os.environ["QDRANT_TEST_URL"]
+    rag = pipeline(monkeypatch, tmp_path, **options)
+    try:
+        assert rag.add_texts(["original"], [{"source": "kept"}]) == 1
+        client = rag.vector_store.store.client
+        upsert = client.upsert
+        attempted = []
+        timeout = TimeoutError("uncertain second batch")
+
+        def interrupt(*args, **kwargs):
+            attempted.append(len(kwargs["points"]))
+            if len(attempted) != 2:
+                return upsert(*args, **kwargs)
+            if applied:
+                upsert(*args, **kwargs)
+            assert client.count(options["collection_name"], exact=True).count == (
+                1 + sum(attempted if applied else attempted[:1])
+            )
+            assert counts(tmp_path) == (1, 3)
+            raise timeout
+
+        with monkeypatch.context() as change:
+            change.setattr(client, "upsert", interrupt)
+            with pytest.raises(TimeoutError) as error:
+                rag.add_texts([f"uncommitted {i}" for i in range(260)],
+                              [{"source": f"pending-{i}"} for i in range(260)])
+        assert error.value is timeout and len(attempted) == 2
+        assert 0 < sum(attempted) < 260
+
+        def verify_original():
+            assert not rag.index_recovery_required and not rag._journal.active
+            assert counts(tmp_path) == (0, 0)
+            assert rag.num_chunks == rag.vector_store.count() == 1
+            assert [doc.page_content for doc in rag.retrieve("original")] == ["original"]
+            assert not rag.retrieve("uncommitted", filter={"source": "pending-0"})
+
+        verify_original()
+        rag.close_transaction_journal()
+        rag.vector_store.close()
+        rag = pipeline(monkeypatch, tmp_path, **options)
+        verify_original()
+    finally:
+        rag.close_transaction_journal()
+        try:
+            if server:
+                rag.vector_store.drop()
+        finally:
+            rag.vector_store.close()
+
+
 def test_constructor_failure_does_not_close_borrowed_store(monkeypatch, tmp_path):
     from tests.fakes import fake_embeddings_manager
 

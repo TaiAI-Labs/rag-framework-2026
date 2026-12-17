@@ -291,6 +291,47 @@ def test_failed_embedded_delete_discards_closed_handles(tmp_path, monkeypatch):
         root.close()
 
 
+def test_unconfirmed_embedded_delete_reopens_storage_without_losing_data(tmp_path, monkeypatch):
+    pytest.importorskip("langchain_qdrant")
+    root = VectorStoreManager("qdrant", fake_embeddings_manager(), persist_directory=str(tmp_path))
+    try:
+        root.add_documents([Document(page_content="kept")])
+        client = root.store.client
+        old = root.get_retriever()
+        delete = Mock(return_value=False)
+        monkeypatch.setattr(client, "delete_collection", delete)
+        with pytest.raises(RuntimeError, match="confirm"):
+            root.drop()
+        delete.assert_called_once_with(root.config.collection_name)
+        with pytest.raises(RuntimeError, match="expired"):
+            old.invoke("kept")
+        assert root.store.client is not client
+        assert [d.page_content for d in root.get_all_documents()] == ["kept"]
+    finally:
+        root.close()
+
+
+def test_failed_existence_check_leaves_live_handles_untouched(monkeypatch):
+    root, child, _ = family(monkeypatch)
+    try:
+        child.add_documents([Document(page_content="kept")])
+        live = child.get_retriever()
+        client = root.store.client
+        failure = TimeoutError("preflight")
+        delete = Mock()
+        with monkeypatch.context() as change:
+            change.setattr(client, "collection_exists", Mock(side_effect=failure))
+            change.setattr(client, "delete_collection", delete)
+            with pytest.raises(TimeoutError) as exc:
+                child.drop()
+            assert exc.value is failure
+            delete.assert_not_called()
+        assert live.invoke("kept")[0].page_content == "kept"
+        assert child.store.client is client
+    finally:
+        root.close()
+
+
 def test_embedded_drop_by_qdrant_alias_does_not_close_target(tmp_path):
     pytest.importorskip("langchain_qdrant")
     from qdrant_client import models
@@ -331,6 +372,75 @@ def test_drop_only_invalidates_aliases_of_named_memory_collection(monkeypatch):
         assert root.store.client is first
     finally:
         root.close()
+
+
+@pytest.mark.parametrize("server", [
+    False, pytest.param(True, marks=pytest.mark.skipif(
+        not os.getenv("QDRANT_TEST_URL"), reason="requires isolated Qdrant service")),
+])
+@pytest.mark.parametrize("drop_owner", [False, True])
+@pytest.mark.parametrize("outcome", ["before", "after", "negative"])
+def test_uncertain_drop_expires_old_retrievers_and_keeps_other_collections(
+    monkeypatch, server, drop_owner, outcome,
+):
+    name = "drop_" + uuid.uuid4().hex
+    url = os.environ["QDRANT_TEST_URL"] if server else ":memory:"
+    owner = VectorStoreManager("qdrant", fake_embeddings_manager(), collection_name=name, url=url)
+    sibling = owner.sibling(name + "_child")
+    target, survivor = (owner, sibling) if drop_owner else (sibling, owner)
+    key = target.config.collection_name
+    alias = survivor.sibling(key)
+    try:
+        target.add_documents([Document(page_content="previous")])
+        survivor.add_documents([Document(page_content="kept")])
+        old = target.get_retriever()
+        old_alias = alias.get_retriever()
+        other = survivor.get_retriever()
+        client = owner.store.client
+        delete = client.delete_collection
+        timeout = TimeoutError("lost delete acknowledgement")
+
+        def interrupt(collection):
+            if outcome == "negative":
+                return False
+            if outcome == "after":
+                assert delete(collection)
+            raise timeout
+
+        with monkeypatch.context() as change:
+            attempted = Mock(side_effect=interrupt)
+            change.setattr(client, "delete_collection", attempted)
+            if outcome == "negative":
+                with pytest.raises(RuntimeError, match="confirm"):
+                    target.drop()
+            else:
+                with pytest.raises(TimeoutError) as failure:
+                    target.drop()
+                assert failure.value is timeout
+            attempted.assert_called_once_with(key)
+
+        assert client.collection_exists(key) == (outcome != "after")
+        # Reuse exactly the same name before invoking either old handle.
+        current = survivor.sibling(key)
+        if outcome == "after":
+            current.add_documents([Document(page_content="replacement")])
+        expected = "replacement" if outcome == "after" else "previous"
+        for retriever in (old, old_alias):
+            with pytest.raises(RuntimeError, match="expired"):
+                retriever.invoke(expected)
+            with pytest.raises(RuntimeError, match="expired"):
+                asyncio.run(retriever.aadd_documents([Document(page_content="stale")]))
+        assert [d.page_content for d in target.get_all_documents()] == [expected]
+        assert alias.count() == current.count() == 1
+        assert other.invoke("kept")[0].page_content == "kept"
+        assert survivor.store.client is client
+    finally:
+        try:
+            if server:
+                sibling.drop()
+                owner.drop()
+        finally:
+            owner.close()
 
 
 def test_nested_search_takes_one_permit_and_exclusive_reentry_fails(monkeypatch):
