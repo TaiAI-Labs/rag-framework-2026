@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import tempfile
 import threading
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import time
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -15,8 +15,10 @@ import uuid
 import numpy as np
 
 from scripts.benchmark_retrieval_load import require_ci
+from scripts.qdrant_query_trace import trace_queries
 from scripts.qdrant_transport_diagnostics import benchmark_transport, error_summary, transport_metadata
 from src.core.embeddings import DocumentCachedEmbeddings, QueryCachedEmbeddings
+from src.core.vector_store import delete_qdrant_collection
 from src.rag.advanced_rag import AdvancedRAG
 from tests.fakes import HashEmbeddings
 
@@ -130,7 +132,7 @@ def cleanup_mixed_run(client, rag, collection_name, primary, failure_report, con
     cleanup_errors = []
     first_error = None
     for phase, operation in (
-        ("delete_collection", lambda: client.delete_collection(collection_name)),
+        ("delete_collection", lambda: delete_qdrant_collection(client, collection_name)),
         ("close_journal", rag.close_transaction_journal),
         ("close_store", rag.vector_store.close),
     ):
@@ -163,7 +165,7 @@ def run(size, mode, cycles=1, readers_per_cycle=80, workers=4, failure_report=No
     manager = SimpleNamespace(embeddings=wrapper, embed_documents=wrapper.embed_documents,
                               embed_query=wrapper.embed_query)
     collection_name = "mixed_" + uuid.uuid4().hex
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory() as tmp, ExitStack() as observers:
         with patch("src.rag.advanced_rag.EmbeddingsManager", return_value=manager):
             rag = AdvancedRAG(vector_store_provider="qdrant",
                               vector_store_url="http://127.0.0.1:6333",
@@ -181,6 +183,7 @@ def run(size, mode, cycles=1, readers_per_cycle=80, workers=4, failure_report=No
         cycle_errors = []
         failure_guard = threading.Lock()
         try:
+            observers.enter_context(trace_queries(client, collection_name, mode))
             start = time.perf_counter()
             rag.add_texts([f"Tai lieu nghien cuu ma {i}" for i in range(size)],
                           [{"source": f"base-{i}", "group": "base"} for i in range(size)])

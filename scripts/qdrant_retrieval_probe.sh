@@ -8,7 +8,7 @@ case "${RAG_BENCHMARK_QDRANT_TRANSPORT:-}" in
   *) exit 2 ;;
 esac
 [[ "${QDRANT_DIAGNOSTIC_CONTAINER:-}" =~ ^[a-f0-9]{12,64}$ ]]
-mkdir -p qdrant-retrieval-report
+mkdir qdrant-retrieval-report
 out=qdrant-retrieval-report
 # Record only numeric resource fields, never environment or request payloads.
 (
@@ -28,7 +28,7 @@ trap stop_sampler EXIT
 printf '%s\n' "$RAG_BENCHMARK_QDRANT_TRANSPORT" > "$out/transport.txt"
 started=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)
 set +e
-python -m scripts.benchmark_retrieval_load --documents 10000 --out "$out/benchmark.json"
+RAG_BENCHMARK_QUERY_TRACE=retrieval python -m scripts.benchmark_retrieval_load --documents 10000 --out "$out/benchmark.json"
 status=$?
 set -e
 printf '%s\n' "$status" > "$out/exit-status.txt"
@@ -38,7 +38,7 @@ trap - EXIT
 # A diagnostic failure is recorded separately, never masks benchmark exit status.
 set +e
 timeout 15s docker logs --since "$started" "$QDRANT_DIAGNOSTIC_CONTAINER" 2>&1 | \
-  python -m scripts.qdrant_server_query_summary --family retrieval > "$out/server-query-summary.tmp"
+  python -m scripts.qdrant_server_query_summary --family retrieval --correlate > "$out/server-query-summary.tmp"
 collector_status=$?
 if [[ "$collector_status" == 0 ]]; then
   mv "$out/server-query-summary.tmp" "$out/server-query-summary.json"

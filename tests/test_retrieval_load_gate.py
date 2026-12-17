@@ -69,6 +69,7 @@ class CleanupProbe:
         self.calls.append(("delete", name))
         if self.delete_error:
             raise self.delete_error
+        return True
 
     def close(self):
         self.calls.append(("close",))
@@ -82,6 +83,17 @@ def test_lifecycle_success_has_no_failure_diagnostics(capsys):
         state["report"] = {"mode": "legacy"}
     assert probe.calls == [("delete", "isolated"), ("close",)]
     assert capsys.readouterr().err == ""
+
+
+def test_lifecycle_rejects_negative_delete_acknowledgement(capsys):
+    probe = CleanupProbe()
+    probe.delete_collection = lambda name: False
+    with pytest.raises(RuntimeError, match="confirm"):
+        with worker_lifecycle(probe, probe, "isolated"):
+            pass
+    assert probe.calls == [("close",)]
+    row = parse_worker_failure(capsys.readouterr().err, "legacy", 10000, 1)
+    assert [item["phase"] for item in row["phase_diagnostics"]] == ["delete_collection"]
 
 
 def test_lifecycle_preserves_primary_and_reports_both_cleanup_failures(capsys):

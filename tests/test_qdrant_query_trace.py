@@ -1,0 +1,385 @@
+"""Synthetic, opt-in client/server query matching. Never require a live endpoint."""
+from concurrent.futures import ThreadPoolExecutor
+import errno
+from io import BytesIO
+import json
+import sys
+import threading
+from types import SimpleNamespace
+
+import httpx
+import pytest
+from qdrant_client.http.api_client import ApiClient
+from qdrant_client.http.exceptions import ResponseHandlingException
+
+from scripts.qdrant_query_trace import (
+    COUNTS, MAX_QUERIES, MAX_STAGE_ERRORS, MAX_TRACE_BYTES, MAX_UPSERT_ERRORS, MODES, PREFIXES, URL,
+    QueryTrace, trace_path, trace_queries,
+)
+from scripts.qdrant_server_query_summary import main, read_traces, summarize
+
+
+NAME = "mixed_" + "a" * 32
+PATH = f"/collections/{NAME}/points/query"
+
+
+def request():
+    return httpx.Request("POST", URL + PATH, headers={"User-Agent": "not-for-output"},
+                         content=b"private-payload")
+
+
+def observation(number):
+    return {"id": number, "connect_started": True, "stage_errors": [], "status": 200,
+            "started_unix_us": 1_800_000_000_000_000, "headers_start_us": 25, "headers_wait_us": 50,
+            "error": None, "errno": None, "elapsed_us": 87}
+
+
+def line(name, number, *, status=200, seconds="0.001"):
+    return (f'2026-12-17T00:00:01.123456Z INFO actix_web::middleware::logger: 127.0.0.1 '
+            f'"POST /collections/{name}/points/query HTTP/1.1" {status} 385 "-" '
+            f'"rag-probe/{number}" {seconds}\n').encode()
+
+
+def test_middleware_tracks_simultaneous_requests_without_reordering_or_leaking_content():
+    probe = QueryTrace("mixed", "guarded", NAME)
+    barrier = threading.Barrier(8)
+    sent = []
+    response = httpx.Response(200)
+
+    def send(req):
+        assert req.content == b"private-payload"
+        assert req.extensions["timeout"] == {"read": 5}
+        sent.append(req.headers["User-Agent"])
+        req.extensions["trace"]("connection.connect_tcp.started", {"token": "private"})
+        barrier.wait(timeout=10)
+        return response
+
+    def query(_):
+        req = request()
+        req.extensions["timeout"] = {"read": 5}
+        return probe(req, send)
+
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        assert list(executor.map(query, range(8))) == [response] * 8
+    assert sorted(sent) == [f"rag-probe/{n}" for n in range(1, 9)]
+    assert [row["id"] for row in probe.report["queries"]] == list(range(1, 9))
+    assert all(row["connect_started"] and row["status"] == 200 for row in probe.report["queries"])
+    assert "private" not in json.dumps(probe.report)
+    assert "not-for-output" not in json.dumps(probe.report)
+
+
+@pytest.mark.parametrize("error", [httpx.ReadTimeout, httpx.ReadError])
+def test_single_failed_send_preserves_error_even_when_server_returned_success(error):
+    probe = QueryTrace("mixed", "guarded", NAME)
+    calls = []
+    cause = error("private")
+    cause.__cause__ = OSError(errno.EBADF, "private")
+    failure = ResponseHandlingException(cause)
+
+    def send(req):
+        calls.append(1)
+        req.extensions["trace"]("http11.receive_response_headers.started", {})
+        req.extensions["trace"]("http11.receive_response_headers.failed", {"exception": cause})
+        req.extensions["trace"]("http11.response_closed.failed", {})
+        raise failure from cause
+
+    with pytest.raises(ResponseHandlingException) as caught:
+        probe(request(), send)
+    assert calls == [1] and caught.value is failure
+    summary = summarize(BytesIO(line(NAME, 1, seconds="6.5")), traces=[probe.report])
+    group, = summary["correlation"]
+    example, = group["examples"]
+    assert group["matched"] == group["client_failures"] == 1
+    assert example["client"]["error"] == error.__name__
+    assert example["client"]["errno"] == errno.EBADF
+    assert example["client"]["stage_errors"][0] == {
+        "stage": "http11.receive_response_headers", "error": error.__name__, "errno": errno.EBADF}
+    assert 0 <= example["client"]["headers_wait_us"] <= example["client"]["elapsed_us"]
+    assert example["server"] == {"seconds": 6.5, "status": 200, "logged_utc": "2026-12-17T00:00:01.123456Z"}
+    assert not summary["client_correlation_verified"] and not summary["production_approved"]
+    assert "private" not in json.dumps(summary)
+
+
+@pytest.mark.parametrize("url", [URL + PATH + "/other", URL + "/collections",
+                                  URL + PATH + "?timeout=5", "https://other.invalid" + PATH])
+def test_unrelated_requests_untouched(url):
+    probe = QueryTrace("mixed", "optimized", NAME)
+    req = httpx.Request("POST", url)
+    assert probe(req, lambda r: r) is req
+    assert "trace" not in req.extensions and "User-Agent" not in req.headers
+    assert not probe.report["queries"]
+
+
+def test_overflow_is_bounded_and_still_sends_each_request():
+    probe = QueryTrace("mixed", "guarded", NAME)
+    sent = []
+    for _ in range(MAX_QUERIES + 1):
+        probe(request(), lambda r: sent.append(r) or httpx.Response(200))
+    assert len(sent) == MAX_QUERIES + 1 and sent[-1].headers["User-Agent"] == "not-for-output"
+    assert "trace" not in sent[-1].extensions
+    assert probe.report["overflow"] and len(probe.report["queries"]) == MAX_QUERIES
+
+
+def isolated(monkeypatch):
+    for key in ("GITHUB_ACTIONS", "RAG_LOAD_TEST_ISOLATED", "RAG_DISABLE_DOTENV",
+                "QDRANT_TEST_URL", "RAG_BENCHMARK_QUERY_TRACE"):
+        monkeypatch.setenv(key, {"GITHUB_ACTIONS": "true", "QDRANT_TEST_URL": URL,
+                                "RAG_BENCHMARK_QUERY_TRACE": "mixed"}.get(key, "1"))
+    monkeypatch.delenv("QDRANT_URL", raising=False)
+    monkeypatch.delenv("QDRANT_API_KEY", raising=False)
+
+
+@pytest.mark.parametrize("key,value", [
+    ("GITHUB_ACTIONS", "false"), ("RAG_LOAD_TEST_ISOLATED", "0"), ("RAG_DISABLE_DOTENV", "0"),
+    ("QDRANT_API_KEY", "private"), ("QDRANT_URL", URL), ("QDRANT_TEST_URL", "http://other.invalid"),
+    ("RAG_BENCHMARK_QUERY_TRACE", "../outside"),
+])
+def test_not_enabled_outside_isolated_diagnostic(monkeypatch, key, value):
+    isolated(monkeypatch)
+    monkeypatch.setenv(key, value)
+    with pytest.raises(RuntimeError):
+        with trace_queries(None, NAME, "guarded"):
+            pytest.fail("must reject before accessing any client")
+
+
+def test_disabled_by_default(monkeypatch):
+    monkeypatch.delenv("RAG_BENCHMARK_QUERY_TRACE", raising=False)
+    with trace_queries(None, "arbitrary", "unknown"):
+        pass
+
+
+def test_ingest_failure_before_first_query_survives_an_empty_server_log():
+    probe = QueryTrace("mixed", "guarded", NAME)
+    req = httpx.Request("PUT", URL + f"/collections/{NAME}/points?wait=true",
+                        headers={"User-Agent": "private"}, content=b"private")
+    original = httpx.ReadTimeout("private")
+    sent = []
+
+    def upsert(request):
+        sent.append(request)
+        if len(sent) == 2:
+            raise original
+        return httpx.Response(200)
+
+    assert probe(req, upsert).status_code == 200
+    with pytest.raises(httpx.ReadTimeout) as error:
+        probe(req, upsert)
+    assert error.value is original and sent == [req, req]
+    assert req.headers["User-Agent"] == "private" and "trace" not in req.extensions
+    result = summarize(BytesIO(b""), traces=[probe.report])
+    item, = result["correlation"]
+    assert not result["groups"] and not result["client_correlation_verified"]
+    assert item["matched"] == item["client_queries"] == item["server_queries"] == 0
+    assert not item["complete"]
+    stats = item["client_upserts"]
+    assert stats["attempts"] == 2 and stats["failures"] == 1
+    failed, = stats["examples"]
+    assert failed["id"] == 2 and failed["error"] == "ReadTimeout"
+    assert failed["elapsed_us"] >= 0 and failed["status"] is None
+    assert "private" not in json.dumps(result)
+    with pytest.raises(ValueError):
+        summarize(BytesIO(b""), traces=iter([]))
+
+
+def test_upsert_examples_are_bounded_and_validated_before_reporting():
+    probe = QueryTrace("mixed", "guarded", NAME)
+    req = httpx.Request("PUT", URL + f"/collections/{NAME}/points")
+    for _ in range(MAX_UPSERT_ERRORS + 1):
+        assert probe(req, lambda r: httpx.Response(503)).status_code == 503
+    for path in (f"/collections/{NAME}/points/delete", "/collections/other/points"):
+        probe(httpx.Request("PUT", URL + path), lambda r: httpx.Response(503))
+    result = summarize(BytesIO(b""), traces=[probe.report])
+    stats = result["correlation"][0]["client_upserts"]
+    assert stats["attempts"] == stats["failures"] == MAX_UPSERT_ERRORS + 1
+    assert len(stats["examples"]) == MAX_UPSERT_ERRORS
+    assert all(e["status"] == 503 for e in stats["examples"])
+    for row in ({"error": "private"}, {"status": 200}, {"id": 1}, {"elapsed_us": -1}, {"extra": "private"}):
+        broken = dict(stats, examples=[*stats["examples"][:-1], dict(stats["examples"][-1], **row)])
+        with pytest.raises(ValueError, match="client"):
+            summarize(BytesIO(b""), traces=[dict(probe.report, upserts=broken)])
+    for change in ({"attempts": 0}, {"failures": -1}, {"attempts": True}, {"examples": []}):
+        with pytest.raises(ValueError, match="client"):
+            summarize(BytesIO(b""), traces=[dict(probe.report, upserts=dict(stats, **change))])
+
+
+def test_middleware_scope_and_error_preservation(monkeypatch, tmp_path):
+    isolated(monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    api = ApiClient(URL, transport=httpx.MockTransport(lambda req: httpx.Response(200)))
+    owner = SimpleNamespace(http=SimpleNamespace(client=api))
+    output = trace_path("mixed", "guarded")
+    output.parent.mkdir()
+    original = api.middleware
+    try:
+        for collection, mode in [(NAME, "../outside"), ("customer", "guarded")]:
+            with pytest.raises(ValueError):
+                with trace_queries(owner, collection, mode):
+                    pytest.fail("invalid synthetic input")
+        with pytest.raises(RuntimeError, match="primary"):
+            with trace_queries(owner, NAME, "guarded"):
+                assert api.middleware(request(), api.send_inner).status_code == 200
+                raise RuntimeError("primary")
+        assert api.middleware is original
+        trace, = read_traces("mixed")
+        assert trace["mode"] == "guarded" and len(trace["queries"]) == 1
+        assert "private" not in output.read_text()
+        # An existing output fails exclusive creation. Retain the first trace and primary failure.
+        with pytest.raises(RuntimeError, match="second"):
+            with trace_queries(owner, NAME, "guarded"):
+                raise RuntimeError("second")
+        assert list(read_traces("mixed")) == [trace]
+        api.host = "https://other.invalid"
+        with pytest.raises(RuntimeError):
+            with trace_queries(owner, NAME, "guarded"):
+                pytest.fail("wrong service")
+    finally:
+        api.close()
+
+
+@pytest.mark.parametrize("family", ["mixed", "retrieval"])
+def test_all_expected_modes_and_ids_required_in_any_order(family):
+    traces, logs = [], []
+    count = COUNTS[family]
+    for i, mode in enumerate(MODES[family]):
+        name = PREFIXES[family] + f"{i:032x}"
+        report = QueryTrace(family, mode, name).report
+        report["queries"] = [observation(n) for n in range(1, count + 1)]
+        traces.append(report)
+        logs.extend(line(name, n) for n in range(count, 0, -1))
+    data = b"".join(logs)
+    result = summarize(BytesIO(data), family=family, traces=traces)
+    assert result["client_correlation_verified"] and not result["production_approved"]
+    assert all(r["matched"] == count and not r["examples"] for r in result["correlation"])
+    assert not summarize(BytesIO(data), family=family)["client_correlation_verified"]
+    assert not summarize(BytesIO(data), family=family, traces=traces[:-1])["client_correlation_verified"]
+    traces[0]["overflow"] = True
+    assert not summarize(BytesIO(data), family=family, traces=traces)["client_correlation_verified"]
+
+
+@pytest.mark.parametrize("family", ["mixed", "retrieval"])
+def test_cli_reads_actual_middleware_output_and_keeps_partial_runs_incomplete(
+    monkeypatch, tmp_path, capsys, family,
+):
+    isolated(monkeypatch)
+    monkeypatch.setenv("RAG_BENCHMARK_QUERY_TRACE", family)
+    monkeypatch.chdir(tmp_path)
+    collection = PREFIXES[family] + "b" * 32
+    mode = MODES[family][0]
+    output = trace_path(family, mode)
+    output.parent.mkdir()
+    logged = []
+
+    def serve(req):
+        assert req.headers["User-Agent"] == "rag-probe/1"
+        logged.append(line(collection, 1))
+        return httpx.Response(200)
+
+    api = ApiClient(URL, transport=httpx.MockTransport(serve))
+    owner = SimpleNamespace(http=SimpleNamespace(client=api))
+    try:
+        with trace_queries(owner, collection, mode):
+            req = httpx.Request("POST", f"{URL}/collections/{collection}/points/query")
+            assert api.middleware(req, api.send_inner).status_code == 200
+    finally:
+        api.close()
+    monkeypatch.setattr(sys, "argv", ["summary", "--family", family, "--correlate"])
+    monkeypatch.setattr(sys, "stdin", SimpleNamespace(buffer=BytesIO(b"".join(logged))))
+    assert main() == 0
+    summary = json.loads(capsys.readouterr().out)
+    group, = summary["correlation"]
+    assert group["matched"] == group["client_queries"] == group["server_queries"] == 1
+    assert not summary["client_correlation_verified"]
+    assert summary["missing_modes"] == sorted(MODES[family][1:])
+    output.write_text('{"mode":"private"}', encoding="utf-8")
+    monkeypatch.setattr(sys, "stdin", SimpleNamespace(buffer=BytesIO(b"".join(logged))))
+    assert main() == 2
+    captured = capsys.readouterr()
+    assert not captured.out and "private" not in captured.err
+
+
+def test_equal_counts_do_not_hide_missing_ids_conflicts_or_untagged_responses():
+    report = QueryTrace("mixed", "guarded", NAME).report
+    report["queries"] = [observation(1), observation(2), observation(3)]
+    data = line(NAME, 2, status=503) + line(NAME, 4) + line(NAME, 1).replace(b"rag-probe/1", b"private")
+    result = summarize(BytesIO(data), traces=[report])
+    group, = result["correlation"]
+    assert group["matched"] == group["status_conflicts"] == 1
+    assert group["server_only"] == group["client_only"] == 2
+    assert group["examples"][0]["server"] is None
+    assert not group["complete"] and "private" not in json.dumps(result)
+
+
+@pytest.mark.parametrize("bad", [{"id": True}, {"id": 2}, {"elapsed_us": -1}, {"error": "private"},
+                                 {"headers_start_us": None}, {"headers_wait_us": 100},
+                                 {"started_unix_us": True}, {"headers_wait_us": -1},
+                                 {"stage_errors": [{"stage": "private", "error": "Other", "errno": None}]},
+                                 {"stage_errors": "private"}, {"extra": "private"}, {"status": False}])
+def test_malformed_rows_must_not_be_republished(bad):
+    report = QueryTrace("mixed", "guarded", NAME).report
+    report["queries"] = [dict(observation(1), **bad)]
+    with pytest.raises(ValueError, match="client"):
+        summarize(BytesIO(line(NAME, 1)), traces=[report])
+
+
+def test_no_ambiguous_matches_or_unbounded_output(monkeypatch, tmp_path):
+    trace = QueryTrace("mixed", "guarded", NAME).report
+    trace["queries"] = [observation(n) for n in range(1, 65)]
+    raw = line(NAME, 70)
+    result = summarize(BytesIO(raw), traces=[trace])
+    assert len(result["correlation"][0]["examples"]) == 32
+    with pytest.raises(ValueError, match="Duplicate"):
+        summarize(BytesIO(raw + raw), traces=[trace])
+    with pytest.raises(ValueError, match="duplicate"):
+        summarize(BytesIO(raw), traces=[trace, trace])
+    monkeypatch.chdir(tmp_path)
+    path = trace_path("mixed", "guarded")
+    path.parent.mkdir()
+    path.write_bytes(b"x" * (MAX_TRACE_BYTES + 1))
+    with pytest.raises(ValueError, match="Oversized"):
+        list(read_traces("mixed"))
+    path.write_text('{"mode":"guarded","mode":"guarded"}', encoding="utf-8")
+    with pytest.raises(ValueError, match="Duplicate field"):
+        list(read_traces("mixed"))
+
+
+def test_write_then_read_failure_keeps_both_events_in_order():
+    probe = QueryTrace("mixed", "guarded", NAME)
+    write = httpx.WriteError("private")
+    write.__cause__ = OSError(errno.EPIPE, "private")
+    read = httpx.ReadError("private")
+    read.__cause__ = OSError(errno.EBADF, "private")
+
+    def send(req):
+        trace = req.extensions["trace"]
+        trace("http11.send_request_headers.failed", {"exception": write})
+        trace("http11.receive_response_headers.failed", {"exception": read})
+        raise read
+
+    with pytest.raises(httpx.ReadError):
+        probe(request(), send)
+    group, = summarize(BytesIO(line(NAME, 2)), traces=[probe.report])["correlation"]
+    assert group["queries_with_stage_errors"] == group["client_only"] == 1
+    entry, = group["examples"]
+    assert entry["server"] is None
+    assert entry["client"]["stage_errors"] == [
+        {"stage": "http11.send_request_headers", "error": "WriteError", "errno": errno.EPIPE},
+        {"stage": "http11.receive_response_headers", "error": "ReadError", "errno": errno.EBADF},
+    ]
+    assert not entry["client"]["connect_started"]
+    assert "private" not in json.dumps(entry)
+
+
+def test_suppressed_stage_errors_are_bounded_and_visible_after_http_success():
+    probe = QueryTrace("mixed", "guarded", NAME)
+
+    def send(req):
+        for _ in range(MAX_STAGE_ERRORS + 1):
+            req.extensions["trace"]("http11.send_request_body.failed", {"exception": httpx.WriteError("private")})
+        return httpx.Response(200)
+
+    assert probe(request(), send).status_code == 200
+    result = summarize(BytesIO(line(NAME, 1)), traces=[probe.report])
+    group, = result["correlation"]
+    assert group["client_failures"] == 0 and group["queries_with_stage_errors"] == 1
+    assert group["overflow"] and not group["complete"]
+    assert len(group["examples"][0]["client"]["stage_errors"]) == MAX_STAGE_ERRORS

@@ -20,11 +20,12 @@ import numpy as np
 from langchain_core.documents import Document
 
 from scripts.process_memory import peak_rss
+from scripts.qdrant_query_trace import trace_queries
 from scripts.qdrant_transport_diagnostics import benchmark_transport, error_summary, transport_metadata
 from src.core.adaptive_hybrid import plan_hybrid
 from src.core.embeddings import DocumentCachedEmbeddings, QueryCachedEmbeddings
 from src.core.retriever import RetrieverManager
-from src.core.vector_store import VectorStoreManager
+from src.core.vector_store import VectorStoreManager, delete_qdrant_collection
 from tests.fakes import HashEmbeddings
 
 URL = "http://127.0.0.1:6333"
@@ -113,7 +114,7 @@ def worker_lifecycle(store, client, name):
     finally:
         cleanup_error = None
         try:
-            client.delete_collection(name)
+            delete_qdrant_collection(client, name)
         except BaseException as exc:
             cleanup_error = exc
             _phase_failure("delete_collection", exc)
@@ -225,7 +226,7 @@ def worker(mode, size, *, resource_arm=None, paired_engine=None, group_probe=Non
     if set(routes) != {"short", "lexical", "balanced", "broad"}:
         raise RuntimeError("Missing synthetic route coverage")
     client = store.store.client
-    with worker_lifecycle(store, client, name) as lifecycle:
+    with worker_lifecycle(store, client, name) as lifecycle, trace_queries(client, name, mode):
         measure("corpus_ready")
         measure_level = run_level
         if group_probe is not None:

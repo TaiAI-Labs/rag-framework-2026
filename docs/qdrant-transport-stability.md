@@ -10,6 +10,17 @@ Dropping a collection detaches its aliases. A memory-backed owner retains the
 shared client on drop so the other collections survive. Closing the owner
 releases the client and therefore ends an in-memory database.
 
+A drop retires retrievers for that name before sending the delete. A lost
+acknowledgement can mean the server already removed the collection. Reusing
+the name must never make an old retriever read or write its replacement.
+The manager and both load probes require a positive deletion result. A
+negative result raises an error and an exception propagates unchanged.
+Check collection state before deciding how to recover. The manager never
+retries the delete. A failed existence check sends no delete and leaves
+live handles attached. For persistent embedded storage, a failure after
+closing the registered collection discards the shared client so it can
+reopen the on-disk data safely.
+
 Set `RAG_QDRANT_MAX_INFLIGHT` before constructing the owner. The default
 `0` sets no concurrency limit. A positive integer caps simultaneous manager
 searches across the family, including query embedding and LangChain retriever
@@ -66,6 +77,46 @@ connections avoided that particular interleaving's read error. This experiment
 imposed a specific order of events. It cannot determine the cause of past
 runner failures or establish a rate of spontaneous timeouts. Keep #15 and
 #21 separate and retain all incomplete measurements.
+
+## Matching queries to server logs
+
+The dedicated probe scripts set `RAG_BENCHMARK_QUERY_TRACE` to `retrieval`
+or `mixed` for the benchmark process. Tracing requires the isolated CI
+environment, a credential-free loopback service and a synthetic collection.
+The scripts require a fresh report directory. They leave the benchmark exit
+status intact and record the collector exit status separately.
+
+Each client numbers POST requests to its own collection's query endpoint.
+The Actix access log includes the synthetic User-Agent `rag-probe/<id>`.
+The collector joins by collection and ID, independent of log order. It
+keeps aggregate counts and up to 32 exceptional pairs per mode. The client
+report stores at most 512 requests and three ordered failures per request.
+It excludes payloads, original headers and exception messages. Latency,
+offset to receiving headers and time spent waiting for headers are measured
+in microseconds on a monotonic clock. The request start timestamp is UTC.
+An absent header timing means the event was not observed.
+
+If ingestion fails before the first query, a valid client trace still yields
+an incomplete summary, even with no query access logs. The client counts
+HTTP point upserts and records at most eight failed attempts with elapsed
+time, request number and status or exception type. This instrumentation
+leaves write headers intact. A missing HTTP response does not establish
+whether an upsert took effect. Inspect the transaction and recovery state
+before interpreting the point count.
+
+For a complete match, each retrieval mode must have 480 queries (160 warmups
+and 320 measured) and each mixed mode 420 (400 reads and 20 writer checks).
+A missing mode, unmatched request, error, conflicting status or overflow
+keeps `client_correlation_verified` false. A successful collector exit only
+means it could produce a summary. A server HTTP 200 cannot prove receipt by
+the client. A missing log line cannot prove the server received nothing.
+Keep the benchmark result and production approval separate from this check.
+
+Run `python -m pytest -q tests/test_qdrant_query_trace.py tests/test_qdrant_server_query_summary.py`
+for the offline checks. The probes pipe isolated access logs directly to
+`python -m scripts.qdrant_server_query_summary --family retrieval --correlate`
+or the corresponding `--family mixed` invocation. Omit `--correlate` for
+the original aggregate-only format.
 
 ## Historical measurements
 
