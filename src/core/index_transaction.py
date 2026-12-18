@@ -14,6 +14,8 @@ import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
+from src.core.qdrant_access import require_completed
+
 
 class IndexRecoveryRequired(RuntimeError):
     """The index is not safe to serve until rollback succeeds."""
@@ -159,11 +161,13 @@ class IndexJournal:
             with store.borrow_qdrant_client() as client:
                 old = record["old"]
                 if old:
-                    client.upsert(name, points=[models.PointStruct(**point) for point in old], wait=True)
+                    result = client.upsert(name, points=[models.PointStruct(**point) for point in old], wait=True)
+                    require_completed(result)
                 original = {point["id"] for point in old}
                 inserted = [point_id for point_id in record["ids"] if point_id not in original]
                 if inserted:
-                    client.delete(name, models.PointIdsList(points=inserted), wait=True)
+                    result = client.delete(name, models.PointIdsList(points=inserted), wait=True)
+                    require_completed(result)
         elif record["kind"] == "file":
             path = Path(record["path"])
             if record["old"] is None:

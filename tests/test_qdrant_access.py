@@ -189,6 +189,34 @@ def test_initialization_failure_closes_owned_client_only(monkeypatch):
     client.close.assert_not_called()
 
 
+@pytest.mark.parametrize("created", [True, False])
+@pytest.mark.parametrize("reply", [False, None])
+def test_unconfirmed_create_never_publishes_a_store_or_retries(monkeypatch, created, reply):
+    root, child, _ = family(monkeypatch)
+    try:
+        root.add_documents([Document(page_content="kept")])
+        client = root.store.client
+        create = client.create_collection
+        attempts = []
+
+        def unconfirmed(*args, **kwargs):
+            attempts.append(kwargs["collection_name"])
+            if created:
+                assert create(*args, **kwargs)
+            return reply
+
+        with monkeypatch.context() as fault:
+            fault.setattr(client, "create_collection", unconfirmed)
+            with pytest.raises(RuntimeError, match="did not confirm collection creation"):
+                child.count()
+        assert attempts == ["child"] and child._store is None
+        assert root.store.client is client and root.count() == 1
+        assert client.collection_exists("child") is created
+        assert child.count() == 0
+    finally:
+        root.close()
+
+
 def test_embedded_drop_releases_owner_and_preserves_sibling(tmp_path, monkeypatch):
     pytest.importorskip("langchain_qdrant")
     monkeypatch.setenv("RAG_QDRANT_MAX_INFLIGHT", "2")

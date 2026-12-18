@@ -352,3 +352,153 @@ def test_constructor_failure_does_not_close_borrowed_store(monkeypatch, tmp_path
         assert owner.count() == 2
     finally:
         owner.close()
+
+
+def _unconfirmed_reply(status):
+    from qdrant_client import models
+
+    return None if status is None else models.UpdateResult(status=models.UpdateStatus(status))
+
+
+@pytest.mark.parametrize("status", ["acknowledged", "wait_timeout", None])
+@pytest.mark.parametrize("action", ["embedded", "precomputed", "delete_ids", "delete_filter"])
+def test_unconfirmed_point_write_cannot_commit(monkeypatch, tmp_path, action, status):
+    rag = pipeline(monkeypatch, tmp_path)
+    store = rag.vector_store
+    try:
+        with rag._index_transaction():
+            store.add_documents([Document(page_content="original", metadata={"group": "kept"})], ids=["a"])
+        method = "delete" if action.startswith("delete") else "upsert"
+        client = store.store.client
+        write = getattr(client, method)
+        attempts = []
+
+        def uncertain(*args, **kwargs):
+            assert kwargs["wait"] is True
+            attempts.append(True)
+            write(*args, **kwargs)
+            return _unconfirmed_reply(status)
+
+        with monkeypatch.context() as fault:
+            fault.setattr(client, method, uncertain)
+            with pytest.raises(RuntimeError, match="did not confirm"):
+                with rag._index_transaction():
+                    if action == "delete_ids":
+                        store.delete(ids=["a"])
+                    elif action == "delete_filter":
+                        store.delete(filter={"group": "kept"})
+                    else:
+                        vectors = [store.embeddings.embed_query("new")] if action == "precomputed" else None
+                        store.add_documents([Document(page_content="new")], ids=["b"], vectors=vectors)
+        assert attempts == [True] and counts(tmp_path) == (0, 0)
+        assert not rag.index_recovery_required
+        assert [doc.page_content for doc in store.get_all_documents()] == ["original"]
+    finally:
+        rag.close_transaction_journal()
+        store.close()
+
+
+@pytest.mark.parametrize("unexpected", [0, 2])
+def test_embedding_count_mismatch_rolls_back_preceding_batch(monkeypatch, tmp_path, unexpected):
+    rag = pipeline(monkeypatch, tmp_path)
+    try:
+        assert rag.add_texts(["original"], [{"source": "kept"}]) == 1
+        embedder = rag.vector_store.store.embeddings
+        embed = embedder.embed_documents
+        calls = []
+
+        def wrong_count(texts):
+            calls.append(len(texts))
+            vectors = embed(texts)
+            return vectors if len(calls) == 1 else vectors * unexpected
+
+        with monkeypatch.context() as fault:
+            fault.setattr(embedder, "embed_documents", wrong_count)
+            with pytest.raises(RuntimeError, match="Embedding count mismatch"):
+                rag.add_texts([f"pending {i}" for i in range(65)])
+        assert calls == [64, 1]
+        assert counts(tmp_path) == (0, 0) and not rag.index_recovery_required
+        assert rag.num_chunks == rag.vector_store.count() == 1
+        assert [doc.page_content for doc in rag.retrieve("original")] == ["original"]
+    finally:
+        rag.close_transaction_journal()
+        rag.vector_store.close()
+
+
+@pytest.mark.parametrize("status", ["acknowledged", "wait_timeout", None])
+@pytest.mark.parametrize("undo", ["upsert", "delete"])
+def test_unconfirmed_undo_preserves_the_journal_until_restart(monkeypatch, tmp_path, undo, status):
+    rag = pipeline(monkeypatch, tmp_path)
+    try:
+        with rag._index_transaction():
+            rag.vector_store.add_documents([Document(page_content="original")], ids=["a"])
+        attempts = []
+
+        def incomplete(*args, **kwargs):
+            assert kwargs["wait"] is True
+            attempts.append(True)
+            return _unconfirmed_reply(status)
+
+        with monkeypatch.context() as fault:
+            with pytest.raises(IndexRecoveryRequired, match="rollback failed"):
+                with rag._index_transaction():
+                    if undo == "upsert":
+                        rag.vector_store.delete(ids=["a"])
+                    else:
+                        rag.vector_store.add_documents([Document(page_content="pending")], ids=["b"])
+                    fault.setattr(rag.vector_store.store.client, undo, incomplete)
+                    raise RuntimeError("abort after mutation")
+        assert attempts == [True] and counts(tmp_path) == (1, 1)
+        assert rag.index_recovery_required
+        with pytest.raises(IndexRecoveryRequired):
+            rag.retrieve("original")
+        with pytest.raises(IndexRecoveryRequired):
+            rag.add_texts(["blocked"])
+        rag.close_transaction_journal()
+        rag.vector_store.close()
+        rag = pipeline(monkeypatch, tmp_path)
+        assert counts(tmp_path) == (0, 0) and not rag.index_recovery_required
+        assert [d.page_content for d in rag.vector_store.get_all_documents()] == ["original"]
+    finally:
+        rag.close_transaction_journal()
+        rag.vector_store.close()
+
+
+@pytest.mark.parametrize("server", [
+    False,
+    pytest.param(True, marks=pytest.mark.skipif(
+        not os.getenv("QDRANT_TEST_URL"), reason="requires isolated Qdrant service")),
+])
+def test_wait_timeout_stops_ingest_before_next_batch(monkeypatch, tmp_path, server):
+    options = {"collection_name": "wait_" + uuid.uuid4().hex}
+    if server:
+        options["vector_store_url"] = os.environ["QDRANT_TEST_URL"]
+    rag = pipeline(monkeypatch, tmp_path, **options)
+    try:
+        assert rag.add_texts(["original"], [{"source": "kept"}]) == 1
+        client = rag.vector_store.store.client
+        write = client.upsert
+        batches = []
+
+        def timeout(*args, **kwargs):
+            batches.append(len(kwargs["points"]))
+            response = write(*args, **kwargs)
+            if len(batches) == 2:
+                return _unconfirmed_reply("wait_timeout")
+            return response
+
+        with monkeypatch.context() as fault:
+            fault.setattr(client, "upsert", timeout)
+            with pytest.raises(RuntimeError, match="did not confirm"):
+                rag.add_texts([f"pending {i}" for i in range(130)])
+        assert batches == [64, 64]
+        assert not rag.index_recovery_required and counts(tmp_path) == (0, 0)
+        assert rag.num_chunks == rag.vector_store.count() == 1
+        assert [doc.page_content for doc in rag.retrieve("original")] == ["original"]
+    finally:
+        rag.close_transaction_journal()
+        try:
+            if server:
+                rag.vector_store.drop()
+        finally:
+            rag.vector_store.close()

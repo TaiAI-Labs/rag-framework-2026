@@ -10,6 +10,14 @@ from langchain_core.vectorstores import VectorStoreRetriever
 from pydantic import PrivateAttr
 
 
+def require_completed(result):
+    """A queued update or wait timeout is insufficient to commit or discard undo records."""
+    from qdrant_client.models import UpdateStatus
+
+    if getattr(result, "status", None) != UpdateStatus.COMPLETED:
+        raise RuntimeError("Qdrant did not confirm point update completion")
+
+
 class ClientAccess:
     """Serialize creation, drop and shutdown. Reads can still run concurrently."""
 

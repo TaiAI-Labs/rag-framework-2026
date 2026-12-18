@@ -35,7 +35,7 @@ from dataclasses import dataclass, field
 
 from langchain_core.documents import Document
 
-from src.core.qdrant_access import ClientAccess, ManagedRetriever, managed
+from src.core.qdrant_access import ClientAccess, ManagedRetriever, managed, require_completed
 
 logger = logging.getLogger(__name__)
 
@@ -335,10 +335,12 @@ class VectorStoreManager:
                 if local is not None:
                     self._check_collection_removed(local, name)
                 size = len(embeddings.embed_query("dimension probe"))
-                client.create_collection(
+                created = client.create_collection(
                     collection_name=name,
                     vectors_config=models.VectorParams(size=size, distance=models.Distance.COSINE),
                 )
+                if created is not True:
+                    raise RuntimeError("Qdrant did not confirm collection creation")
             return QdrantVectorStore(client=client, collection_name=name, embedding=embeddings)
         except BaseException as exc:
             if self._client_owner is None and client is not self._client_access.client:
@@ -419,10 +421,7 @@ class VectorStoreManager:
                     raise ValueError("Vector dimension does not match the Qdrant collection")
             if self._journal is not None:
                 self._journal.before_points(self, ids=point_ids)
-            if vectors is None:
-                self.store.add_documents(documents, ids=point_ids, wait=True)
-            else:
-                point_ids = self._upsert_qdrant_vectors(documents, point_ids, vectors)
+            self._upsert_qdrant_vectors(documents, point_ids, vectors)
             return ids or point_ids
         return self.store.add_documents(documents, ids=ids)
 
@@ -430,32 +429,34 @@ class VectorStoreManager:
         self,
         documents: List[Document],
         point_ids: List[str | int],
-        vectors: List[List[float]],
+        vectors: Optional[List[List[float]]],
         batch_size: int = 64,
-    ) -> List[str]:
-        """Write points with given vectors, in the payload layout langchain-qdrant reads."""
+    ) -> None:
+        """Check each dense batch directly. LangChain returns IDs without the update status."""
         from qdrant_client import models
 
         store = self.store
-        payloads = store._build_payloads(
-            [doc.page_content for doc in documents],
-            [doc.metadata for doc in documents],
-            store.content_payload_key,
-            store.metadata_payload_key,
-        )
         for start in range(0, len(documents), batch_size):
             stop = start + batch_size
-            store.client.upsert(
+            batch = documents[start:stop]
+            texts = [doc.page_content for doc in batch]
+            batch_vectors = store.embeddings.embed_documents(texts) if vectors is None else vectors[start:stop]
+            if len(batch_vectors) != len(batch):
+                raise RuntimeError("Embedding count mismatch")
+            payloads = store._build_payloads(
+                texts, [doc.metadata for doc in batch], store.content_payload_key, store.metadata_payload_key,
+            )
+            result = store.client.upsert(
                 collection_name=store.collection_name,
                 points=[
                     models.PointStruct(id=point_id, vector={store.vector_name: vector}, payload=payload)
                     for point_id, vector, payload in zip(
-                        point_ids[start:stop], vectors[start:stop], payloads[start:stop], strict=True
+                        point_ids[start:stop], batch_vectors, payloads, strict=True
                     )
                 ],
                 wait=True,
             )
-        return point_ids
+            require_completed(result)
 
     def _add_to_faiss(
         self,
@@ -598,11 +599,12 @@ class VectorStoreManager:
                     self._journal.before_points(self, ids=selector.points)
                 else:
                     self._journal.before_points(self, selector=selector.filter)
-            self.store.client.delete(
+            result = self.store.client.delete(
                 collection_name=self.config.collection_name,
                 points_selector=selector,
                 wait=True,
             )
+            require_completed(result)
             return
 
         if ids:
