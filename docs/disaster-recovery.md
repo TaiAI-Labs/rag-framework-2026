@@ -2,6 +2,25 @@
 
 Scope: dedicated standalone Qdrant, all collections on that instance (including cards/graph/community), default /app/data state root with ingest-jobs.json and index-journal.sqlite3, same Qdrant version on restore. No aliases, distributed clusters, shared collection ownership, live backup, external Neo4j, Redis cache, provider secrets or external document folders. Put any markdown checkpoint manifest and original corpus into separately protected storage; only files under the provided data root are included. No automated cutover.
 
+## Snapshot metadata check
+
+For standalone Qdrant 1.20.3, backup checks the collection and segment
+`version.info` files before publishing a checkpoint. Verification repeats the
+check for every collection after checking all file hashes and before sealing a
+bundle or contacting a restore target. The reader scans uncompressed tar headers
+and reads the short version strings without unpacking files to disk. It expects
+one collection marker and one `snapshot/files/version.info` per segment under
+`<shard>/segments/*.tar`. Other server versions retain the existing inventory,
+checksum and matching-version requirements.
+
+A local WSL1 drill produced snapshots whose segment version strings contained
+only zero bytes. The downloaded bytes matched the server archive. On an
+`Invalid Qdrant snapshot` error, keep the last verified backup, check the
+source host and storage, and repeat the drill on a compatible host. Never edit
+a marker to force acceptance. This check cannot establish vector integrity or
+recoverability. Restore into an isolated node and run retrieval checks before
+cutover.
+
 ## Operator procedure
 
 1. Drain ingestion; verify jobs are finished and recovery is not blocked. Stop API and all other Qdrant writers, leave the dedicated Qdrant server running. Never use this on a shared cluster. The CLI takes the same exclusive local journal lease and refuses pending jobs, nonempty spool, dirty SQLite journal or symlinks. The operator is responsible for preventing external writers and keeping data paths immutable during the operation.

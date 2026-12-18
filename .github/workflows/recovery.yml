@@ -44,6 +44,8 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -e ".[dev,api,qdrant,recovery]"
+      - name: Check snapshot metadata before publication and restore
+        run: python -m pytest -q tests/test_qdrant_snapshot.py
       - run: python -m pytest -v -s tests/test_disaster_recovery.py tests/test_encrypted_backup.py tests/test_backup_operations.py
       - name: Require verified recovery metrics
         run: test -s recovery-metrics.json

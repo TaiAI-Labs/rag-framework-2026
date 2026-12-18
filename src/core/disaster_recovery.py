@@ -13,6 +13,8 @@ from urllib.parse import quote
 
 import httpx
 
+from .qdrant_snapshot import check_snapshot
+
 JOURNAL = "index-journal.sqlite3"
 JOBS = "ingest-jobs.json"
 LOCK = JOURNAL + ".lock"
@@ -215,6 +217,7 @@ def backup(source, destination, qdrant):
                 relative = f"snapshots/{index:04d}.snapshot"
                 before = qdrant.fingerprint(name)
                 qdrant.download(name, stage / relative)
+                check_snapshot(stage / relative, version)
                 require(qdrant.fingerprint(name) == before, "Collection changed during snapshot")
                 records.append({"name": name, "file": relative, **before})
             require(qdrant.topology() == (version, names), "Collection topology changed")
@@ -260,6 +263,8 @@ def verify(bundle):
         require(name in snapshots or (name.startswith("state/") and name != "state/" + LOCK),
                 "Unexpected bundle file")
         require(digest(path) == inventory[name], "Checksum or size mismatch: " + name)
+    for name in sorted(snapshots):
+        check_snapshot(actual[name], manifest["qdrant_version"])
     clean_state(root / "state")
     return manifest
 
