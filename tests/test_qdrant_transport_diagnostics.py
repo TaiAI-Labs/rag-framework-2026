@@ -25,7 +25,7 @@ def test_transport_default_and_invalid(monkeypatch):
         transport_mode()
 
 
-@pytest.mark.parametrize("mode", ["no_keepalive", "retain"])
+@pytest.mark.parametrize("mode", ["no_keepalive", "retain", "connection_close"])
 def test_transport_requires_isolated_ci(monkeypatch, mode):
     monkeypatch.setenv("RAG_BENCHMARK_QDRANT_TRANSPORT", mode)
     monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
@@ -34,11 +34,16 @@ def test_transport_requires_isolated_ci(monkeypatch, mode):
             pass
 
 
-@pytest.mark.parametrize("mode,capacity,idle", [("no_keepalive", 100, 0), ("retain", None, 100)])
+@pytest.mark.parametrize("mode,capacity,idle", [
+    ("no_keepalive", 100, 0), ("retain", None, 100), ("connection_close", None, None),
+])
 def test_transport_preserves_default_timeout_and_rejects_other_hosts(monkeypatch, mode, capacity, idle):
     monkeypatch.setenv("RAG_BENCHMARK_QDRANT_TRANSPORT", mode)
     monkeypatch.setenv("GITHUB_ACTIONS", "true")
     monkeypatch.setenv("RAG_LOAD_TEST_ISOLATED", "1")
+    monkeypatch.setenv("RAG_DISABLE_DOTENV", "1")
+    monkeypatch.setenv("QDRANT_TEST_URL", URL)
+    monkeypatch.delenv("QDRANT_URL", raising=False)
     monkeypatch.delenv("QDRANT_API_KEY", raising=False)
     original = VectorStoreManager._qdrant_client
     with patch("qdrant_client.QdrantClient") as client:
@@ -46,14 +51,20 @@ def test_transport_preserves_default_timeout_and_rejects_other_hosts(monkeypatch
             store = VectorStoreManager("qdrant", url="http://127.0.0.1:6333")
             assert store._qdrant_client() is client.return_value
             kwargs = client.call_args.kwargs
-            assert kwargs.keys() == {"url", "limits"}
             assert kwargs["url"] == URL
-            assert kwargs["limits"].max_keepalive_connections == idle
-            assert kwargs["limits"].max_connections == capacity
             metadata = transport_metadata()
             assert metadata["mode"] == mode
-            assert metadata["limits_override"] == {
-                "max_connections": capacity, "max_keepalive_connections": idle}
+            if mode == "connection_close":
+                assert kwargs == {"url": URL, "headers": {"Connection": "close"}}
+                assert metadata["limits_override"] is None
+                assert metadata["connection_override"] == "close"
+            else:
+                assert kwargs.keys() == {"url", "limits"}
+                assert kwargs["limits"].max_keepalive_connections == idle
+                assert kwargs["limits"].max_connections == capacity
+                assert metadata["limits_override"] == {
+                    "max_connections": capacity, "max_keepalive_connections": idle}
+                assert "connection_override" not in metadata
             with pytest.raises(ValueError):
                 VectorStoreManager("qdrant", url="http://other.invalid:6333")._qdrant_client()
             with pytest.raises(ValueError):
@@ -66,17 +77,53 @@ def test_transport_preserves_default_timeout_and_rejects_other_hosts(monkeypatch
     assert VectorStoreManager._qdrant_client is original
 
 
+@pytest.mark.parametrize("mode", ["retain", "connection_close"])
 @pytest.mark.parametrize("name,value", [
     ("QDRANT_API_KEY", "test"), ("QDRANT_URL", URL), ("RAG_LOAD_TEST_ISOLATED", "0"),
 ])
-def test_retained_transport_rejects_environment_overrides(monkeypatch, name, value):
+def test_transport_rejects_environment_overrides(monkeypatch, mode, name, value):
     monkeypatch.setenv("GITHUB_ACTIONS", "true")
     monkeypatch.setenv("RAG_LOAD_TEST_ISOLATED", "1")
-    monkeypatch.setenv("RAG_BENCHMARK_QDRANT_TRANSPORT", "retain")
+    monkeypatch.setenv("RAG_BENCHMARK_QDRANT_TRANSPORT", mode)
     monkeypatch.setenv(name, value)
     with pytest.raises(RuntimeError):
         with benchmark_transport():
             pytest.fail("unexpected connection")
+
+
+def test_connection_close_reaches_the_wire_without_changing_timeout_or_replaying(monkeypatch):
+    import httpx
+    from qdrant_client.http.exceptions import ResponseHandlingException
+
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv("RAG_LOAD_TEST_ISOLATED", "1")
+    monkeypatch.setenv("RAG_DISABLE_DOTENV", "1")
+    monkeypatch.setenv("QDRANT_TEST_URL", URL)
+    monkeypatch.delenv("QDRANT_URL", raising=False)
+    monkeypatch.delenv("QDRANT_API_KEY", raising=False)
+    calls = []
+
+    def observe(transport, request):
+        if request.url.path == "/":
+            return httpx.Response(200, json={"version": "1.20.3"})
+        calls.append((request.headers.get_list("connection"), request.extensions["timeout"]))
+        raise httpx.ReadTimeout("interrupted")
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", observe)
+    # Suppress the separate asynchronous version check in this offline test.
+    monkeypatch.setattr("qdrant_client.qdrant_remote.Thread", lambda **kwargs: SimpleNamespace(start=lambda: None))
+    for mode in ("default", "connection_close", "default"):
+        monkeypatch.setenv("RAG_BENCHMARK_QDRANT_TRANSPORT", mode)
+        with benchmark_transport():
+            client = VectorStoreManager("qdrant", url=URL)._qdrant_client()
+            try:
+                with pytest.raises(ResponseHandlingException):
+                    client.query_points("mixed_" + "a" * 32, query=[1.0])
+            finally:
+                client.close()
+    assert len(calls) == 3
+    assert calls[0] == calls[2] and calls[0][0] != ["close"]
+    assert calls[1] == (["close"], calls[0][1])
 
 
 def test_error_summary_keeps_os_errno_without_request_content():

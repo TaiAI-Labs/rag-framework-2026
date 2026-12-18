@@ -14,7 +14,7 @@ from qdrant_client.http.exceptions import ResponseHandlingException
 
 from scripts.qdrant_query_trace import (
     COUNTS, MAX_QUERIES, MAX_STAGE_ERRORS, MAX_TRACE_BYTES, MAX_UPSERT_ERRORS, MODES, PREFIXES, URL,
-    QueryTrace, trace_path, trace_queries,
+    MAX_UPSERTS, UPSERT_COUNTS, QueryTrace, trace_path, trace_queries,
 )
 from scripts.qdrant_server_query_summary import main, read_traces, summarize
 
@@ -383,3 +383,133 @@ def test_suppressed_stage_errors_are_bounded_and_visible_after_http_success():
     assert group["client_failures"] == 0 and group["queries_with_stage_errors"] == 1
     assert group["overflow"] and not group["complete"]
     assert len(group["examples"][0]["client"]["stage_errors"]) == MAX_STAGE_ERRORS
+
+
+def write_line(name, number, **kwargs):
+    return (line(name, number, **kwargs).replace(b"POST ", b"PUT ")
+            .replace(b"/points/query ", b"/points?wait=true ")
+            .replace(b"rag-probe/", b"rag-upsert/"))
+
+
+def write_request():
+    return httpx.Request("PUT", f"{URL}/collections/{NAME}/points?wait=true",
+                         headers={"User-Agent": "private", "Connection": "close"}, content=b"private")
+
+
+@pytest.mark.parametrize("logged", [False, True])
+def test_ingest_timeout_keeps_the_exact_server_response_when_available(logged):
+    probe = QueryTrace("mixed", "guarded", NAME, correlate_upserts=True)
+    timeout = httpx.ReadTimeout("private")
+    sent = []
+
+    def send(req):
+        sent.append(req.headers["User-Agent"])
+        assert req.content == b"private" and req.headers["connection"] == "close"
+        trace = req.extensions["trace"]
+        trace("connection.connect_tcp.started", {})
+        if len(sent) == 2:
+            trace("http11.receive_response_headers.started", {})
+            trace("http11.receive_response_headers.failed", {"exception": timeout})
+            raise timeout
+        return httpx.Response(200)
+
+    probe(write_request(), send)
+    with pytest.raises(httpx.ReadTimeout) as caught:
+        probe(write_request(), send)
+    assert caught.value is timeout and sent == ["rag-upsert/1", "rag-upsert/2"]
+    data = (write_line(NAME, 2, seconds="5.2") if logged else b"") + write_line(NAME, 1)
+    result = summarize(BytesIO(data), traces=[probe.report])
+    assert result["schema"] == "qdrant-server-query-summary-v4"
+    assert not result["groups"] and not result["client_correlation_verified"]
+    group, = result["correlation"]
+    assert not group["complete"] and group["client_upserts"]["connect_started"] == 2
+    writes = group["upsert_correlation"]
+    assert writes["matched"] == writes["server_upserts"] == 1 + int(logged)
+    assert writes["client_only"] == int(not logged) and not writes["server_only"]
+    example, = writes["examples"]
+    assert example["client"]["id"] == 2 and example["client"]["error"] == "ReadTimeout"
+    assert example["client"]["stage_errors"][0]["stage"] == "http11.receive_response_headers"
+    assert example["client"]["headers_wait_us"] is not None
+    assert not writes["complete"] and writes["slow_upsert_count"] == int(logged)
+    if logged:
+        assert example["server"]["status"] == 200 and example["server"]["seconds"] == 5.2
+    else:
+        assert example["server"] is None
+    assert "private" not in json.dumps(result)
+
+
+@pytest.mark.parametrize("family", ["retrieval", "mixed"])
+def test_write_ids_have_a_separate_namespace_and_must_cover_the_whole_load(family):
+    traces, logs = [], []
+    size = UPSERT_COUNTS[family]
+    for i, mode in enumerate(MODES[family]):
+        name = PREFIXES[family] + f"{i:032x}"
+        report = QueryTrace(family, mode, name, correlate_upserts=True).report
+        report["queries"] = [observation(n) for n in range(1, COUNTS[family] + 1)]
+        report["upserts"].update(attempts=size, connect_started=size)
+        traces.append(report)
+        logs.extend(line(name, n) for n in range(1, COUNTS[family] + 1))
+        logs.extend(write_line(name, n) for n in range(size, 0, -1))
+
+    def summary(extra):
+        return summarize(BytesIO(b"".join(logs[:-1]) + extra), family=family, traces=traces)
+
+    good = summary(logs[-1])
+    assert good["client_correlation_verified"] and not good["production_approved"]
+    assert all(c["upsert_correlation"]["matched"] == size for c in good["correlation"])
+    assert not summary(b"")["client_correlation_verified"]
+    assert not summary(write_line(name, 1, status=503))["client_correlation_verified"]
+    assert not summary(logs[-1] + write_line(PREFIXES[family] + "f" * 32, 1))["client_correlation_verified"]
+    for extra in (write_line(name, size + 1), logs[-1].replace(b"rag-upsert/1", b"private")):
+        result = summary(extra)
+        writes = result["correlation"][-1]["upsert_correlation"]
+        assert not result["client_correlation_verified"] and not writes["complete"]
+        assert writes["client_only"] == writes["server_only"] == 1
+        assert "private" not in json.dumps(result)
+    traces[-1]["upserts"].update(attempts=size-1, connect_started=size-1)
+    assert not summary(write_line(name, 1))["client_correlation_verified"]
+
+
+def test_tagged_write_failures_stay_bounded_and_reject_ambiguous_evidence():
+    probe = QueryTrace("mixed", "guarded", NAME, correlate_upserts=True)
+    for _ in range(MAX_UPSERT_ERRORS + 1):
+        probe(write_request(), lambda req: httpx.Response(503))
+    row = probe.report
+    result = summarize(BytesIO(write_line(NAME, 1, status=503)), traces=[row])
+    writes = result["correlation"][0]["upsert_correlation"]
+    assert len(writes["examples"]) == MAX_UPSERT_ERRORS
+    assert writes["examples"][0]["server"]["status"] == 503
+    assert writes["examples"][1]["server"] is None
+    for data in (write_line(NAME, 1) * 2, write_line(NAME, MAX_UPSERTS + 1),
+                 write_line(NAME, 1, seconds="nan")):
+        with pytest.raises(ValueError):
+            summarize(BytesIO(data), traces=[row])
+    for bad in ({"connect_started": True}, {"with_stage_errors": -1}, {"attempts": MAX_UPSERTS + 1}):
+        with pytest.raises(ValueError, match="client"):
+            summarize(BytesIO(b""), traces=[dict(row, upserts=dict(row["upserts"], **bad))])
+    other = QueryTrace("mixed", "optimized", "mixed_" + "b" * 32).report
+    with pytest.raises(ValueError, match="client"):
+        summarize(BytesIO(b""), traces=[other, row])
+    row["upserts"]["examples"][0]["payload"] = "private"
+    with pytest.raises(ValueError, match="client"):
+        summarize(BytesIO(b""), traces=[row])
+
+
+def test_write_overflow_and_hidden_stage_errors_prevent_verification():
+    probe = QueryTrace("mixed", "guarded", NAME, correlate_upserts=True)
+    sent = []
+
+    def send(req):
+        sent.append(req.headers["User-Agent"])
+        if "trace" in req.extensions:
+            req.extensions["trace"]("http11.send_request_body.failed", {"exception": httpx.WriteError("private")})
+        return httpx.Response(200)
+
+    for _ in range(MAX_UPSERTS + 1):
+        probe(write_request(), send)
+    assert len(sent) == MAX_UPSERTS + 1 and sent[-1] == "private"
+    result = summarize(BytesIO(b""), traces=[probe.report])
+    row, = result["correlation"]
+    assert row["overflow"] and not row["complete"] and not row["upsert_correlation"]["complete"]
+    assert row["client_upserts"]["with_stage_errors"] == MAX_UPSERTS
+    assert "private" not in json.dumps(result)

@@ -13,10 +13,13 @@ from scripts.qdrant_transport_diagnostics import URL, error_summary
 # Per collection. Retrieval runs 2 warmup requests and 4 measured requests per
 # case. Mixed runs 80 reads, 3 upsert verifications and 1 delete check per cycle.
 COUNTS = {"retrieval": 80 * 6, "mixed": 5 * 84}
+# Qdrant inserts batches of 64, plus three single-document updates per mixed cycle.
+UPSERT_COUNTS = {"retrieval": 157, "mixed": 1563 + 5 * 3}
 MODES = {"retrieval": ("legacy", "combined", "legacy_guarded", "combined_guarded"),
          "mixed": ("guarded", "optimized")}
 PREFIXES = {"retrieval": "load_test_", "mixed": "mixed_"}
 MAX_QUERIES = 512
+MAX_UPSERTS = 2048
 MAX_STAGE_ERRORS = 3
 MAX_UPSERT_ERRORS = 8
 MAX_TRACE_BYTES = 512 * 1024
@@ -42,7 +45,7 @@ def _error_fields(exc):
 class QueryTrace:
     """One middleware per disposable client. Keep no body, original headers or exception text."""
 
-    def __init__(self, family, mode, collection):
+    def __init__(self, family, mode, collection, *, correlate_upserts=False):
         if (family not in MODES or mode not in MODES[family]
                 or not re.fullmatch(PREFIXES[family] + r"[0-9a-f]{32}", collection)):
             raise ValueError("Invalid synthetic collection or mode")
@@ -52,14 +55,32 @@ class QueryTrace:
         self.report = {"schema": 3, "mode": mode, "collection": collection,
                        "upserts": {"attempts": 0, "failures": 0, "examples": []},
                        "queries": [], "overflow": False}
+        if correlate_upserts:
+            self.report["schema"] = 4
+            self.report["upserts"].update(connect_started=0, with_stage_errors=0)
 
     def _send_upsert(self, request, send):
-        # An ingest timeout can end a run before any query. Observe only the
-        # client outcome, without changing the write or retaining its payload.
         writes = self.report["upserts"]
         with self._lock:
             writes["attempts"] += 1
             number = writes["attempts"]
+            if number > MAX_UPSERTS:
+                self.report["overflow"] = True
+        if number > MAX_UPSERTS:
+            return send(request)
+        if self.report["schema"] == 4:
+            row = self._observation(number)
+            try:
+                return self._send_observed(request, send, row, "rag-upsert")
+            finally:
+                with self._lock:
+                    writes["connect_started"] += int(row["connect_started"])
+                    writes["with_stage_errors"] += int(bool(row["stage_errors"]))
+                    if row["status"] != 200:
+                        writes["failures"] += 1
+                        if len(writes["examples"]) < MAX_UPSERT_ERRORS:
+                            writes["examples"].append(row)
+        # Preserve untagged client-only v3 observations for older diagnostics.
         start = time.perf_counter_ns()
         problem = None
         try:
@@ -78,6 +99,12 @@ class QueryTrace:
                     if len(writes["examples"]) < MAX_UPSERT_ERRORS:
                         writes["examples"].append(problem)
 
+    @staticmethod
+    def _observation(number):
+        return {"id": number, "connect_started": False, "stage_errors": [],
+                "headers_start_us": None, "headers_wait_us": None,
+                "error": None, "errno": None, "status": None}
+
     def __call__(self, request, send):
         if request.url.host != "127.0.0.1" or request.url.scheme != "http":
             return send(request)
@@ -91,13 +118,13 @@ class QueryTrace:
             if full:
                 self.report["overflow"] = True
             else:
-                row = {"id": len(rows) + 1, "connect_started": False, "stage_errors": [],
-                       "headers_start_us": None, "headers_wait_us": None,
-                       "error": None, "errno": None, "status": None}
+                row = self._observation(len(rows) + 1)
                 rows.append(row)
         if full:
             return send(request)
+        return self._send_observed(request, send, row, "rag-probe")
 
+    def _send_observed(self, request, send, row, prefix):
         def observe(event, info):
             if event == "connection.connect_tcp.started":
                 row["connect_started"] = True
@@ -118,7 +145,7 @@ class QueryTrace:
                         self.report["overflow"] = True
 
         # Actix already logs User-Agent. The ID is local to this random collection.
-        request.headers["User-Agent"] = f"rag-probe/{row['id']}"
+        request.headers["User-Agent"] = f"{prefix}/{row['id']}"
         request.extensions.setdefault("trace", observe)
         row["started_unix_us"] = time.time_ns() // 1000
         start = time.perf_counter_ns()
@@ -145,7 +172,7 @@ def trace_queries(client, collection, mode):
             or os.getenv("QDRANT_API_KEY") or os.getenv("QDRANT_URL")
             or os.getenv("QDRANT_TEST_URL") != URL or client.http.client.host != URL):
         raise RuntimeError("Query tracing requires isolated credential-free CI")
-    trace = QueryTrace(family, mode, collection)
+    trace = QueryTrace(family, mode, collection, correlate_upserts=True)
     api = client.http.client
     previous = api.middleware
     api.add_middleware(trace)

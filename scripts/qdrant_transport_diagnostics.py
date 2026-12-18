@@ -8,7 +8,7 @@ URL = "http://127.0.0.1:6333"
 # Qdrant client 1.20.0 already uses (None, 0) on 127.0.0.1. Keep the
 # historical (100, 0) control and vary idle reuse alone in the third arm.
 LIMITS = {"no_keepalive": (100, 0), "retain": (None, 100)}
-MODES = ("default", *LIMITS)
+MODES = ("default", *LIMITS, "connection_close")
 
 
 def transport_mode():
@@ -24,7 +24,9 @@ def transport_metadata():
     if mode in LIMITS:
         capacity, idle = LIMITS[mode]
         overrides = {"max_connections": capacity, "max_keepalive_connections": idle}
-    return {"mode": mode, "limits_override": overrides, "qdrant_client": version("qdrant-client"),
+    return {"mode": mode, "limits_override": overrides,
+            **({"connection_override": "close"} if mode == "connection_close" else {}),
+            "qdrant_client": version("qdrant-client"),
             "httpx": version("httpx"), "httpcore": version("httpcore"),
             "langchain_qdrant": version("langchain-qdrant")}
 
@@ -70,6 +72,10 @@ def benchmark_transport():
             raise ValueError("Transport experiment requires the isolated service")
         if manager._client_owner is not None or manager._client_access.client is not None:
             return original(manager)
+        if mode == "connection_close":
+            # Prevent HTTP/1.1 reuse at the protocol boundary. No pool, timeout
+            # or retry override, including on the initial corpus upload.
+            return QdrantClient(url=URL, headers={"Connection": "close"})
         capacity, idle = LIMITS[mode]
         return QdrantClient(url=URL, limits=Limits(max_connections=capacity,
                                                    max_keepalive_connections=idle))

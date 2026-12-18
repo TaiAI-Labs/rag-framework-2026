@@ -11,7 +11,7 @@ import sys
 
 from scripts.qdrant_query_trace import (
     COUNTS, ERRORS, MAX_QUERIES, MAX_STAGE_ERRORS, MAX_TRACE_BYTES, MAX_UPSERT_ERRORS,
-    MODES, PREFIXES, STAGES, trace_path,
+    MAX_UPSERTS, MODES, PREFIXES, STAGES, UPSERT_COUNTS, trace_path,
 )
 
 MAX_LINES = 250_000
@@ -19,14 +19,16 @@ MAX_BYTES = 64 * 1024 * 1024
 MAX_LINE = 16_384
 MAX_GROUPS = 16
 SLOW_SECONDS = 5.0
-QUERY = re.compile(
+ACCESS = (
     rb'(?P<time>\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z)'
     rb'\s+INFO\s+actix_web::middleware::logger:.*?'
-    rb'"POST /collections/(?P<collection>mixed_[a-f0-9]{32})/points/query HTTP/1\.1" '
+    rb'"%s /collections/(?P<collection>%s[a-f0-9]{32})/points%s HTTP/1\.1" '
     rb'(?P<status>[1-5]\d{2}) \d+ "[^"]*" "(?P<agent>[^"]*)" '
     rb'(?P<seconds>\d+(?:\.\d+)?)\s*$'
 )
-TARGET = re.compile(rb'"POST /collections/mixed_[a-f0-9]{32}/points/query HTTP/')
+TARGET = rb'"%s /collections/%s[a-f0-9]{32}/points%s HTTP/'
+QUERY_PATH = rb"/query"
+UPSERT_PATH = rb"(?:\?[^ \x22]*)?"
 
 
 def _unique_object(pairs):
@@ -67,24 +69,43 @@ def _validate_outcome(row):
         raise ValueError("Ambiguous client observation")
 
 
-def _validate_upserts(writes):
-    if (not isinstance(writes, dict) or set(writes) != {"attempts", "failures", "examples"}
+def _validate_upserts(writes, tagged, overflow):
+    fields = {"attempts", "failures", "examples"}
+    if tagged:
+        fields.update(("connect_started", "with_stage_errors"))
+    if (not isinstance(writes, dict) or set(writes) != fields
             or type(writes["attempts"]) is not int or type(writes["failures"]) is not int
             or not 0 <= writes["failures"] <= writes["attempts"] < 2**31
             or not isinstance(writes["examples"], list)
             or len(writes["examples"]) != min(MAX_UPSERT_ERRORS, writes["failures"])):
         raise ValueError("Invalid client upsert counts")
+    if tagged:
+        if writes["attempts"] > MAX_UPSERTS and not overflow:
+            raise ValueError("Missing client upsert overflow")
+        tracked = min(writes["attempts"], MAX_UPSERTS)
+        for key in ("connect_started", "with_stage_errors", "failures"):
+            if type(writes[key]) is not int or not 0 <= writes[key] <= tracked:
+                raise ValueError("Invalid client upsert counter")
     ids = set()
     for row in writes["examples"]:
-        if (not isinstance(row, dict) or set(row) != {"id", "elapsed_us", "status", "error", "errno"}
-                or type(row["id"]) is not int or not 1 <= row["id"] <= writes["attempts"]
-                or row["id"] in ids or row["status"] == 200):
+        if (not isinstance(row, dict) or type(row.get("id")) is not int
+                or not 1 <= row["id"] <= writes["attempts"] or row["id"] in ids or row.get("status") == 200):
             raise ValueError("Invalid client upsert failure")
         ids.add(row["id"])
-        _validate_outcome(row)
+        if tagged:
+            if row["id"] > MAX_UPSERTS:
+                raise ValueError("Invalid client upsert identifier")
+            _validate_observation(row, row["id"])
+        else:
+            if set(row) != {"id", "elapsed_us", "status", "error", "errno"}:
+                raise ValueError("Invalid client upsert failure")
+            _validate_outcome(row)
+    if tagged and (sum(r["connect_started"] for r in writes["examples"]) > writes["connect_started"]
+                   or sum(bool(r["stage_errors"]) for r in writes["examples"]) > writes["with_stage_errors"]):
+        raise ValueError("Inconsistent client upsert counters")
 
 
-def _validate_query(row, expected_id):
+def _validate_observation(row, expected_id):
     if (not isinstance(row, dict) or set(row) != {
             "id", "connect_started", "stage_errors", "error", "errno", "status", "elapsed_us",
             "started_unix_us", "headers_start_us", "headers_wait_us"}
@@ -106,14 +127,34 @@ def _validate_query(row, expected_id):
             raise ValueError("Invalid client trace event")
 
 
-def _correlate(family, traces, groups, server):
+def _match_upserts(family, client, logged):
+    """Join bounded write IDs. A log status cannot establish durability or client receipt."""
+    responses = logged.get("responses", {})
+    seen = logged.get("count", 0)
+    attempts = client["attempts"]
+    matched = sum(number <= attempts for number in responses)
+    examples = [{"client": row, "server": responses.get(row["id"])} for row in client["examples"]]
+    return {
+        "server_upserts": seen, "matched": matched, "server_only": seen - matched,
+        "client_only": attempts - matched, "http_status_counts": logged.get("statuses", {}),
+        "slow_upsert_count": logged.get("slow", 0), "max_seconds": logged.get("max_seconds"),
+        "examples": examples,
+        "complete": (matched == seen == attempts == UPSERT_COUNTS[family]
+                     and logged.get("statuses") == {"200": seen}
+                     and not client["failures"] and not client["with_stage_errors"]),
+    }
+
+
+def _correlate(family, traces, groups, server, writes):
     """Join on the exact collection and sequence. Never infer missing IDs from log order."""
     results = []
     modes, collections = set(), set()
+    schema = None
     for trace in traces:
         if (not isinstance(trace, dict)
                 or set(trace) != {"schema", "mode", "collection", "overflow", "queries", "upserts"}
-                or type(trace["schema"]) is not int or trace["schema"] != 3
+                or type(trace["schema"]) is not int or trace["schema"] not in (3, 4)
+                or (schema is not None and trace["schema"] != schema)
                 or trace.get("mode") not in MODES[family] or trace["mode"] in modes
                 or not isinstance(trace.get("collection"), str)
                 or not re.fullmatch(PREFIXES[family] + r"[a-f0-9]{32}", trace["collection"])
@@ -121,14 +162,15 @@ def _correlate(family, traces, groups, server):
                 or not isinstance(trace.get("queries"), list) or len(trace["queries"]) > MAX_QUERIES):
             raise ValueError("Invalid or duplicate client trace")
         name, rows = trace["collection"], trace["queries"]
-        _validate_upserts(trace["upserts"])
+        schema = trace["schema"]
+        _validate_upserts(trace["upserts"], schema == 4, trace["overflow"])
         modes.add(trace["mode"])
         collections.add(name)
         seen = groups.get(name, {}).get("query_count", 0)
         matched = failed = conflicts = stage_failures = 0
         examples = []
         for i, row in enumerate(rows, 1):
-            _validate_query(row, i)
+            _validate_observation(row, i)
             response = server.get((name, i))
             matched += int(response is not None)
             mismatch = response is not None and row["status"] not in (None, response["status"])
@@ -149,23 +191,31 @@ def _correlate(family, traces, groups, server):
                          and not trace["overflow"] and not conflicts and not failed and not stage_failures
                          and not trace["upserts"]["failures"]),
         })
-    verified = (modes == set(MODES[family]) and collections == set(groups)
+        if schema == 4:
+            match = _match_upserts(family, trace["upserts"], writes.get(name, {}))
+            results[-1]["upsert_correlation"] = match
+            results[-1]["complete"] &= match["complete"]
+    observed = set(groups) | (set(writes) if schema == 4 else set())
+    verified = (modes == set(MODES[family]) and collections == observed
                 and all(row["complete"] for row in results))
-    return {"correlation": results, "client_correlation_verified": verified,
-            "unobserved_collections": len(set(groups) - collections),
+    return {"schema": f"qdrant-server-query-summary-v{schema or 3}",
+            "correlation": results, "client_correlation_verified": verified,
+            "unobserved_collections": len(observed - collections),
             "missing_modes": sorted(set(MODES[family]) - modes)}
 
 
 def summarize(stream, *, max_lines=MAX_LINES, max_bytes=MAX_BYTES, family="mixed", traces=None):
-    if family == "mixed":
-        query, target = QUERY, TARGET
-    elif family == "retrieval":
-        query = re.compile(QUERY.pattern.replace(b"mixed_", b"load_test_"))
-        target = re.compile(TARGET.pattern.replace(b"mixed_", b"load_test_"))
-    else:
+    if family not in PREFIXES:
         raise ValueError("Invalid synthetic collection family")
+    prefix = PREFIXES[family].encode("ascii")
+    query = re.compile(ACCESS % (b"POST", prefix, QUERY_PATH))
+    target = re.compile(TARGET % (b"POST", prefix, QUERY_PATH))
+    upsert = re.compile(ACCESS % (b"PUT", prefix, UPSERT_PATH))
+    write_target = re.compile(TARGET % (b"PUT", prefix, UPSERT_PATH))
     groups = {}
     server = {}
+    writes = {}
+    collections = set()
     bytes_read = lines_read = 0
     while True:
         line = stream.readline(MAX_LINE + 1)
@@ -175,17 +225,35 @@ def summarize(stream, *, max_lines=MAX_LINES, max_bytes=MAX_BYTES, family="mixed
         bytes_read += len(line)
         if len(line) > MAX_LINE or lines_read > max_lines or bytes_read > max_bytes:
             raise ValueError("Server log exceeds diagnostic budget")
-        if not target.search(line):
+        write = traces is not None and write_target.search(line) is not None
+        if not write and not target.search(line):
             continue
-        match = query.search(line)
+        match = (upsert if write else query).search(line)
         if match is None:
             raise ValueError("Malformed synthetic query access log")
         seconds = float(match["seconds"])
         if not math.isfinite(seconds) or seconds < 0:
             raise ValueError("Invalid server query duration")
         collection = match["collection"].decode("ascii")
+        collections.add(collection)
+        if len(collections) > MAX_GROUPS:
+            raise ValueError("Too many synthetic collections")
         timestamp = match["time"].decode("ascii")
         status = match["status"].decode("ascii")
+        if write:
+            row = writes.setdefault(collection, {"responses": {}, "count": 0, "statuses": {},
+                                                 "slow": 0, "max_seconds": 0.0})
+            row["count"] += 1
+            row["statuses"][status] = row["statuses"].get(status, 0) + 1
+            row["slow"] += int(seconds >= SLOW_SECONDS)
+            row["max_seconds"] = max(row["max_seconds"], seconds)
+            tag = re.fullmatch(rb"rag-upsert/([1-9]\d{0,3})", match["agent"])
+            if tag:
+                number = int(tag[1])
+                if number in row["responses"] or number > MAX_UPSERTS:
+                    raise ValueError("Duplicate or invalid server upsert identifier")
+                row["responses"][number] = {"status": int(status), "seconds": seconds, "logged_utc": timestamp}
+            continue
         if traces is not None:
             tag = re.fullmatch(rb"rag-probe/([1-9]\d{0,2})", match["agent"])
             if tag:
@@ -194,8 +262,6 @@ def summarize(stream, *, max_lines=MAX_LINES, max_bytes=MAX_BYTES, family="mixed
                     raise ValueError("Duplicate or invalid server query identifier")
                 server[key] = {"status": int(status), "seconds": seconds, "logged_utc": timestamp}
         if collection not in groups:
-            if len(groups) >= MAX_GROUPS:
-                raise ValueError("Too many synthetic collections")
             groups[collection] = {
                 "collection": collection, "query_count": 0,
                 "http_status_counts": {}, "slow_query_count": 0,
@@ -214,8 +280,7 @@ def summarize(stream, *, max_lines=MAX_LINES, max_bytes=MAX_BYTES, family="mixed
               "slow_seconds": SLOW_SECONDS, "groups": list(groups.values()),
               "client_correlation_verified": False, "production_approved": False}
     if traces is not None:
-        result.update(_correlate(family, traces, groups, server))
-        result["schema"] = "qdrant-server-query-summary-v3"
+        result.update(_correlate(family, traces, groups, server, writes))
     if not groups and not result.get("correlation"):
         raise ValueError("No synthetic query access logs or client traces found")
     return result

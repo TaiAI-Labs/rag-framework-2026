@@ -21,6 +21,21 @@ live handles attached. For persistent embedded storage, a failure after
 closing the registered collection discards the shared client so it can
 reopen the on-disk data safely.
 
+Collection creation also requires an explicit positive result before a store
+becomes available. Managed dense writes check each 64-point batch, including
+precomputed vectors. The number of embeddings must equal the input count.
+Point upserts, deletes and journal replay require `completed` with `wait=True`.
+An HTTP 200 with `acknowledged` or `wait_timeout` leaves completion uncertain.
+The current transaction stops and enters rollback. If the undo request also
+lacks confirmation, the journal retains every record and the pipeline blocks
+reads and writes until recovery succeeds. Raw client calls outside the
+manager and stores without a journal have no transactional rollback guarantee.
+
+Run `python -m pytest -q tests/test_index_recovery_restart.py tests/test_qdrant_access.py`
+to exercise missing acknowledgements, including a second-batch interruption,
+blocked requests and explicit restart. Server cases inject the incomplete
+status after an actual operation on an isolated collection.
+
 Set `RAG_QDRANT_MAX_INFLIGHT` before constructing the owner. The default
 `0` sets no concurrency limit. A positive integer caps simultaneous manager
 searches across the family, including query embedding and LangChain retriever
@@ -45,7 +60,8 @@ intermittent REST ReadError (#21) or ReadTimeout (#15).
 
 ## Isolated loopback transport comparison
 
-The dedicated 10k retrieval and 100k transaction diagnostics use three arms.
+The dedicated 10k retrieval and 100k transaction diagnostics use three arms
+on pull requests. A manual run can also set `include_connection_close`.
 The service is fixed at `http://127.0.0.1:6333`. Only the benchmark process
 can opt in. Production does not read the benchmark transport variable.
 
@@ -54,6 +70,7 @@ can opt in. Production does not read the benchmark transport variable.
 | `default` | Client default | Client default |
 | `no_keepalive` | 100 | 0 |
 | `retain` | Unlimited | 100 |
+| `connection_close` (manual) | Client default | Client default |
 
 For qdrant-client 1.20.0, the default on 127.0.0.1 is unlimited connections
 and zero idle connections. The historical second arm therefore changes
@@ -61,6 +78,14 @@ capacity on this host. The third arm holds capacity fixed and changes idle
 reuse. Do not assume these defaults for another host or library version.
 Each report stores the requested override, versions and mode. The application
 client, request deadlines, transaction workload and acceptance rules stay fixed.
+
+The manual arm sends `Connection: close` with the HTTP/1.1 request. This lets
+the protocol finish the connection at the response boundary. The zero-idle
+pool control can still assign a connection during the interval between
+response completion and pool cleanup. Check both query and write TCP starts
+against request counts. An explicit close may increase socket use and
+latency. Compare the unmodified default on the same host and record all
+failed runs. This setting is available only inside the diagnostic process.
 
 Request and cleanup diagnostics retain up to eight nested exception types,
 including numeric OS error codes if present. They omit exception messages and
@@ -97,12 +122,22 @@ in microseconds on a monotonic clock. The request start timestamp is UTC.
 An absent header timing means the event was not observed.
 
 If ingestion fails before the first query, a valid client trace still yields
-an incomplete summary, even with no query access logs. The client counts
-HTTP point upserts and records at most eight failed attempts with elapsed
-time, request number and status or exception type. This instrumentation
-leaves write headers intact. A missing HTTP response does not establish
-whether an upsert took effect. Inspect the transaction and recovery state
-before interpreting the point count.
+an incomplete summary, even with no query access logs. The v4 collector
+also joins PUT requests for the exact points endpoint using a separate
+`rag-upsert/<id>` User-Agent. It counts connections, HTTP statuses and slow
+writes (at least five seconds), and pairs up to eight client failures with
+their server responses. Each collection has a limit of 2,048 write IDs.
+Requests beyond that limit still run and invalidate the observation.
+The collector accepts archived v3 traces with their original query-only
+matching rules. A single report cannot combine trace versions.
+
+The current 64-point client batches produce 157 PUTs per retrieval mode
+and 1,563 initial PUTs plus 15 updates per mixed mode. V4 requires these
+counts, a matching ID and HTTP 200 for every write, and no client or
+transport-stage errors. Review the expected counts if the workload changes.
+Inspect the journal and actual contents after a failed write. A missing
+acknowledgement leaves the write outcome uncertain and a successful HTTP
+response can precede a transaction rollback.
 
 For a complete match, each retrieval mode must have 480 queries (160 warmups
 and 320 measured) and each mixed mode 420 (400 reads and 20 writer checks).
