@@ -288,6 +288,8 @@ def test_cli_reads_actual_middleware_output_and_keeps_partial_runs_incomplete(
     summary = json.loads(capsys.readouterr().out)
     group, = summary["correlation"]
     assert group["matched"] == group["client_queries"] == group["server_queries"] == 1
+    assert summary["schema"] == ("qdrant-server-query-summary-v5" if family == "mixed"
+                                 else "qdrant-server-query-summary-v4")
     assert not summary["client_correlation_verified"]
     assert summary["missing_modes"] == sorted(MODES[family][1:])
     output.write_text('{"mode":"private"}', encoding="utf-8")
@@ -513,3 +515,157 @@ def test_write_overflow_and_hidden_stage_errors_prevent_verification():
     assert row["overflow"] and not row["complete"] and not row["upsert_correlation"]["complete"]
     assert row["client_upserts"]["with_stage_errors"] == MAX_UPSERTS
     assert "private" not in json.dumps(result)
+
+
+def journal_probe(mode="guarded", name=NAME):
+    return QueryTrace("mixed", mode, name, correlate_upserts=True, correlate_journal=True)
+
+
+def journal_line(name, operation, number, **kwargs):
+    suffix = b"/delete?wait=true" if operation == "delete" else b""
+    return (line(name, number, **kwargs).replace(b"/points/query ", b"/points" + suffix + b" ")
+            .replace(b"rag-probe/", f"rag-{operation}/".encode()))
+
+
+def journal_request(operation):
+    path = f"/collections/{NAME}/points" + ("/delete?wait=true" if operation == "delete" else "")
+    return httpx.Request("POST", URL + path, headers={"User-Agent": "private"}, content=b"private")
+
+
+@pytest.mark.parametrize("operation", ["retrieve", "delete"])
+def test_mixed_journal_failures_are_paired_even_before_first_query(operation):
+    probe = journal_probe()
+    sent = []
+    failure = httpx.ReadTimeout("private")
+
+    def interrupt(req):
+        sent.append(req.headers["User-Agent"])
+        assert req.content == b"private"
+        observe = req.extensions["trace"]
+        observe("connection.connect_tcp.started", {})
+        observe("http11.receive_response_headers.started", {})
+        observe("http11.receive_response_headers.failed", {"exception": failure})
+        raise failure
+
+    with pytest.raises(httpx.ReadTimeout) as caught:
+        probe(journal_request(operation), interrupt)
+    assert caught.value is failure and sent == [f"rag-{operation}/1"]
+    data = journal_line(NAME, operation, 1, seconds="5.1")
+    result = summarize(BytesIO(data), traces=[probe.report])
+    assert result["schema"] == "qdrant-server-query-summary-v5"
+    assert not result["client_correlation_verified"] and not result["groups"]
+    row, = result["correlation"]
+    counters = row[f"client_{operation}s"]
+    assert counters["failures"] == counters["with_stage_errors"] == counters["connect_started"] == 1
+    pair = row[f"{operation}_correlation"]
+    assert pair["matched"] == pair[f"slow_{operation}_count"] == 1 and not pair["complete"]
+    sample, = pair["examples"]
+    assert sample["client"]["error"] == "ReadTimeout"
+    assert sample["client"]["headers_wait_us"] is not None
+    assert sample["server"]["status"] == 200 and sample["server"]["seconds"] == 5.1
+    assert "private" not in json.dumps(result)
+
+
+def test_mixed_journal_matching_requires_exact_ids_status_and_counts_for_both_modes():
+    traces, logs = [], []
+    for index, mode in enumerate(MODES["mixed"]):
+        name = PREFIXES["mixed"] + f"{index:032x}"
+        trace = journal_probe(mode, name).report
+        trace["queries"] = [observation(n) for n in range(1, 421)]
+        trace["upserts"]["attempts"] = 1578
+        logs.extend(line(name, n) for n in range(1, 421))
+        logs.extend(write_line(name, n) for n in range(1, 1579))
+        for op, size in [("retrieve", 807), ("delete", 15)]:
+            trace[op + "s"]["attempts"] = size
+            logs.extend(journal_line(name, op, n) for n in range(size, 0, -1))
+        traces.append(trace)
+
+    def summary(last):
+        return summarize(BytesIO(b"".join(logs[:-1]) + last), traces=iter(traces))
+
+    result = summary(logs[-1])
+    assert result["client_correlation_verified"] and not result["production_approved"]
+    for row in result["correlation"]:
+        assert row["delete_correlation"]["matched"] == 15
+        assert row["retrieve_correlation"]["matched"] == 807
+        assert row["upsert_correlation"]["matched"] == 1578
+    for replacement in (b"", journal_line(name, "delete", 1, status=503),
+                        logs[-1].replace(b"rag-delete/", b"rag-retrieve/"),
+                        journal_line(name, "delete", 16), logs[-1] + journal_line(NAME, "delete", 1)):
+        assert not summary(replacement)["client_correlation_verified"]
+    traces[-1]["retrieves"]["with_stage_errors"] = 1
+    assert not summary(logs[-1])["client_correlation_verified"]
+
+
+@pytest.mark.parametrize("op", ["delete", "retrieve"])
+def test_mixed_journal_rejects_ambiguous_or_oversized_records(op):
+    trace = journal_probe().report
+    event = journal_line(NAME, op, 1)
+    for bad in (event * 2, journal_line(NAME, op, MAX_UPSERTS + 1), journal_line(NAME, op, 1, seconds="nan")):
+        with pytest.raises(ValueError):
+            summarize(BytesIO(bad), traces=[trace])
+    for change in ({"attempts": True}, {"attempts": MAX_UPSERTS + 1}, {"private": 1}):
+        value = {**trace, op + "s": {**trace[op + "s"], **change}}
+        with pytest.raises(ValueError):
+            summarize(BytesIO(b""), traces=[value])
+    with pytest.raises(ValueError):
+        summarize(BytesIO(b""), traces=[trace, QueryTrace(
+            "mixed", "optimized", PREFIXES["mixed"] + "b" * 32, correlate_upserts=True).report])
+
+
+def test_journal_tracing_is_confined_to_the_exact_mixed_point_endpoints():
+    with pytest.raises(ValueError):
+        QueryTrace("retrieval", "legacy", PREFIXES["retrieval"] + "a" * 32,
+                   correlate_upserts=True, correlate_journal=True)
+    with pytest.raises(ValueError):
+        QueryTrace("mixed", "guarded", NAME, correlate_journal=True)
+    probe = journal_probe()
+    path = f"/collections/{NAME}/points"
+    for method, endpoint in [("POST", path + "/count"), ("POST", path + "/scroll"),
+                             ("POST", path + "/delete/other"), ("GET", path), ("DELETE", path),
+                             ("POST", path.replace(NAME, "other"))]:
+        req = httpx.Request(method, URL + endpoint, headers={"User-Agent": "private"})
+        probe(req, lambda r: httpx.Response(200))
+        assert req.headers["User-Agent"] == "private" and "trace" not in req.extensions
+    for key in ("upserts", "retrieves", "deletes"):
+        assert probe.report[key]["attempts"] == 0
+
+
+def test_qdrant_client_uses_independent_journal_ids_for_a_failed_undo(monkeypatch, tmp_path):
+    from qdrant_client import QdrantClient, models
+
+    isolated(monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    output = trace_path("mixed", "guarded")
+    output.parent.mkdir()
+    sent = []
+
+    def backend(req):
+        sent.append(req.headers["User-Agent"])
+        if req.url.path.endswith("/delete"):
+            raise httpx.ReadTimeout("private", request=req)
+        if req.method == "PUT":
+            raise httpx.ReadTimeout("private", request=req)
+        return httpx.Response(200, json={"status": "ok", "time": 0.0, "result": []})
+
+    client = QdrantClient(url=URL, check_compatibility=False, transport=httpx.MockTransport(backend))
+    try:
+        with trace_queries(client, NAME, "guarded"):
+            assert client.retrieve(NAME, ids=[1], with_vectors=True) == []
+            with pytest.raises(ResponseHandlingException):
+                client.upsert(NAME, [models.PointStruct(id=1, vector=[1.0])], wait=True)
+            with pytest.raises(ResponseHandlingException):
+                client.delete(NAME, models.PointIdsList(points=[1]), wait=True)
+    finally:
+        client.close()
+    assert sent == ["rag-retrieve/1", "rag-upsert/1", "rag-delete/1"]
+    logs = journal_line(NAME, "delete", 1) + write_line(NAME, 1) + journal_line(NAME, "retrieve", 1)
+    result = summarize(BytesIO(logs), traces=read_traces("mixed"))
+    row, = result["correlation"]
+    assert not row["complete"] and not result["client_correlation_verified"]
+    assert row["retrieve_correlation"]["matched"] == 1
+    for op in ("upsert", "delete"):
+        assert row[f"client_{op}s"]["failures"] == 1
+        sample, = row[f"{op}_correlation"]["examples"]
+        assert sample["server"]["status"] == 200 and sample["client"]["error"] == "ReadTimeout"
+    assert "private" not in output.read_text("utf-8") and "private" not in json.dumps(result)

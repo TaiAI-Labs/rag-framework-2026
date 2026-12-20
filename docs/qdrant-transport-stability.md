@@ -129,7 +129,25 @@ writes (at least five seconds), and pairs up to eight client failures with
 their server responses. Each collection has a limit of 2,048 write IDs.
 Requests beyond that limit still run and invalidate the observation.
 The collector accepts archived v3 traces with their original query-only
-matching rules. A single report cannot combine trace versions.
+matching rules and archived v4 traces with query and upsert matching.
+A single report cannot combine trace versions.
+
+The mixed diagnostic writes v5 traces. It also pairs POSTs to the exact
+points and points/delete endpoints, using separate `rag-retrieve/<id>`
+and `rag-delete/<id>` sequences. This covers reading old points by ID and
+deleting points during normal operation or rollback. Scroll, count and
+collection administration are outside this comparison. The same request
+number can occur on all four endpoints. Match by collection, endpoint and
+ID together. A failed write and a failed rollback each retain their own
+observation, even before the first search. Limits of 2,048 IDs and eight
+failure examples apply independently to each point operation.
+
+The 100,000-point fixture uses 782 initial ID lookups. Each of five cycles
+adds three lookups for new versions and two for displaced versions. The two
+replacements and final removal issue three deletes per cycle. Verification
+requires 807 ID lookups and 15 point deletes per mode in addition to the
+query and upsert checks. Extra rollback calls remain visible in an incomplete
+run. These counts describe the fixed workload only.
 
 The current 64-point client batches produce 157 PUTs per retrieval mode
 and 1,563 initial PUTs plus 15 updates per mixed mode. V4 requires these

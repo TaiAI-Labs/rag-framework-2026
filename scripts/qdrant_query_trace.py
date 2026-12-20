@@ -15,13 +15,19 @@ from scripts.qdrant_transport_diagnostics import URL, error_summary
 COUNTS = {"retrieval": 80 * 6, "mixed": 5 * 84}
 # Qdrant inserts batches of 64, plus three single-document updates per mixed cycle.
 UPSERT_COUNTS = {"retrieval": 157, "mixed": 1563 + 5 * 3}
+# The mixed workload captures 100k initial IDs in windows of 128. Each
+# cycle captures three new versions and two obsolete IDs by ID, deletes
+# the obsolete versions and finally deletes the current version by filter.
+JOURNAL_COUNTS = {"retrieve": (100_000 + 127) // 128 + 5 * (3 + 2), "delete": 5 * (2 + 1)}
 MODES = {"retrieval": ("legacy", "combined", "legacy_guarded", "combined_guarded"),
          "mixed": ("guarded", "optimized")}
 PREFIXES = {"retrieval": "load_test_", "mixed": "mixed_"}
 MAX_QUERIES = 512
-MAX_UPSERTS = 2048
+MAX_POINT_CALLS = 2048  # Per endpoint, including interrupted rollbacks.
 MAX_STAGE_ERRORS = 3
-MAX_UPSERT_ERRORS = 8
+MAX_POINT_ERRORS = 8
+MAX_UPSERTS = MAX_POINT_CALLS
+MAX_UPSERT_ERRORS = MAX_POINT_ERRORS
 MAX_TRACE_BYTES = 512 * 1024
 STAGES = ("connection.connect_tcp", "http11.send_request_headers", "http11.send_request_body",
           "http11.receive_response_headers", "http11.receive_response_body", "http11.response_closed")
@@ -45,7 +51,7 @@ def _error_fields(exc):
 class QueryTrace:
     """One middleware per disposable client. Keep no body, original headers or exception text."""
 
-    def __init__(self, family, mode, collection, *, correlate_upserts=False):
+    def __init__(self, family, mode, collection, *, correlate_upserts=False, correlate_journal=False):
         if (family not in MODES or mode not in MODES[family]
                 or not re.fullmatch(PREFIXES[family] + r"[0-9a-f]{32}", collection)):
             raise ValueError("Invalid synthetic collection or mode")
@@ -58,28 +64,35 @@ class QueryTrace:
         if correlate_upserts:
             self.report["schema"] = 4
             self.report["upserts"].update(connect_started=0, with_stage_errors=0)
+        if correlate_journal:
+            if family != "mixed" or not correlate_upserts:
+                raise ValueError("Journal tracing requires the mixed upsert diagnostic")
+            self.report["schema"] = 5
+            for operation in JOURNAL_COUNTS:
+                self.report[operation + "s"] = {"attempts": 0, "failures": 0, "examples": [],
+                                                "connect_started": 0, "with_stage_errors": 0}
 
-    def _send_upsert(self, request, send):
-        writes = self.report["upserts"]
+    def _send_point_call(self, request, send, operation):
+        calls = self.report[operation + "s"]
         with self._lock:
-            writes["attempts"] += 1
-            number = writes["attempts"]
-            if number > MAX_UPSERTS:
+            calls["attempts"] += 1
+            number = calls["attempts"]
+            if number > MAX_POINT_CALLS:
                 self.report["overflow"] = True
-        if number > MAX_UPSERTS:
+        if number > MAX_POINT_CALLS:
             return send(request)
-        if self.report["schema"] == 4:
+        if self.report["schema"] >= 4:
             row = self._observation(number)
             try:
-                return self._send_observed(request, send, row, "rag-upsert")
+                return self._send_observed(request, send, row, "rag-" + operation)
             finally:
                 with self._lock:
-                    writes["connect_started"] += int(row["connect_started"])
-                    writes["with_stage_errors"] += int(bool(row["stage_errors"]))
+                    calls["connect_started"] += int(row["connect_started"])
+                    calls["with_stage_errors"] += int(bool(row["stage_errors"]))
                     if row["status"] != 200:
-                        writes["failures"] += 1
-                        if len(writes["examples"]) < MAX_UPSERT_ERRORS:
-                            writes["examples"].append(row)
+                        calls["failures"] += 1
+                        if len(calls["examples"]) < MAX_POINT_ERRORS:
+                            calls["examples"].append(row)
         # Preserve untagged client-only v3 observations for older diagnostics.
         start = time.perf_counter_ns()
         problem = None
@@ -95,9 +108,9 @@ class QueryTrace:
             if problem is not None:
                 problem.update(id=number, elapsed_us=(time.perf_counter_ns() - start) // 1000)
                 with self._lock:
-                    writes["failures"] += 1
-                    if len(writes["examples"]) < MAX_UPSERT_ERRORS:
-                        writes["examples"].append(problem)
+                    calls["failures"] += 1
+                    if len(calls["examples"]) < MAX_POINT_ERRORS:
+                        calls["examples"].append(problem)
 
     @staticmethod
     def _observation(number):
@@ -108,8 +121,14 @@ class QueryTrace:
     def __call__(self, request, send):
         if request.url.host != "127.0.0.1" or request.url.scheme != "http":
             return send(request)
-        if request.method == "PUT" and request.url.raw_path.partition(b"?")[0] == self._points:
-            return self._send_upsert(request, send)
+        path = request.url.raw_path.partition(b"?")[0]
+        if request.method == "PUT" and path == self._points:
+            return self._send_point_call(request, send, "upsert")
+        if self.report["schema"] == 5 and request.method == "POST":
+            if path == self._points:
+                return self._send_point_call(request, send, "retrieve")
+            if path == self._points + b"/delete":
+                return self._send_point_call(request, send, "delete")
         if request.method != "POST" or request.url.raw_path != self._path:
             return send(request)
         with self._lock:
@@ -172,7 +191,7 @@ def trace_queries(client, collection, mode):
             or os.getenv("QDRANT_API_KEY") or os.getenv("QDRANT_URL")
             or os.getenv("QDRANT_TEST_URL") != URL or client.http.client.host != URL):
         raise RuntimeError("Query tracing requires isolated credential-free CI")
-    trace = QueryTrace(family, mode, collection, correlate_upserts=True)
+    trace = QueryTrace(family, mode, collection, correlate_upserts=True, correlate_journal=family == "mixed")
     api = client.http.client
     previous = api.middleware
     api.add_middleware(trace)
