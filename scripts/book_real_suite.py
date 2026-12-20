@@ -19,20 +19,25 @@ def main(argv=None):
     form = commands.add_parser("form", help="Create a blank offline form bound to the exact prepared bundle")
     assemble = commands.add_parser("assemble")
     preflight = commands.add_parser("preflight", help="Validate both submissions and frozen protocols without scoring")
+    check = commands.add_parser("check-source", help="Check frozen input budgets before blind review")
+    check.add_argument("--model-dir", type=Path, help="Include token checks with a pinned local snapshot")
+    compare = commands.add_parser("compare-shared", help="Score both frozen protocols in a single local run")
+    compare.add_argument("--model-dir", type=Path, required=True)
     compression_plan = commands.add_parser("compression-plan")
     compression_export = commands.add_parser("compression-export")
-    for command in (prepare, score, template, form, assemble, preflight, compression_plan, compression_export):
+    for command in (prepare, score, template, form, assemble, check, preflight, compare,
+                    compression_plan, compression_export):
         command.add_argument("--input", type=Path, required=True)
         command.add_argument("--out", type=Path, required=True)
     score.add_argument("--reviews", type=Path, required=True)
     template.add_argument("--reviewer-id", required=True)
-    for command in (form, preflight):
+    for command in (form, check, preflight, compare):
         command.add_argument("--bundle", type=Path, required=True)
     form.add_argument("--reader", choices=("a", "b"), required=True)
-    for command in (assemble, preflight, compression_export):
+    for command in (assemble, preflight, compare, compression_export):
         command.add_argument("--review-a", type=Path, required=True)
         command.add_argument("--review-b", type=Path, required=True)
-    for command in (preflight, compression_export):
+    for command in (check, preflight, compare, compression_export):
         command.add_argument("--plan", type=Path, required=True)
     compression_export.add_argument("--work-id", required=True)
     compression_export.add_argument("--reader", choices=("a", "b"), required=True)
@@ -60,12 +65,23 @@ def main(argv=None):
         result = reviewer_template(entries, args.reviewer_id)
     elif args.command == "assemble":
         result = assemble_reviewer_files(entries, read_json(args.review_a), read_json(args.review_b))
-    elif args.command == "preflight":
+    elif args.command in ("check-source", "preflight", "compare-shared"):
         from scripts.book_review_form import verify_bundle_bytes
 
         verify_bundle_bytes(prepare_real_book_suite(entries), args.bundle)
-        result = preflight_shared_reviews(entries, read_json(args.review_a), read_json(args.review_b),
-                                          read_json(args.plan))
+        plan = read_json(args.plan)
+        if args.command == "check-source":
+            from src.books.shared_review import preflight_shared_source
+
+            result = preflight_shared_source(entries, plan, model_dir=args.model_dir)
+        elif args.command == "compare-shared":
+            from scripts.book_compression_review import calibration_rows
+            from src.books.shared_review import compare_shared_reviews
+
+            result = compare_shared_reviews(entries, read_json(args.review_a), read_json(args.review_b), plan,
+                                            model_dir=args.model_dir, calibration_rows=calibration_rows())
+        else:
+            result = preflight_shared_reviews(entries, read_json(args.review_a), read_json(args.review_b), plan)
     elif args.command == "compression-plan":
         result = prepare_compression_handoff(entries)
     elif args.command == "compression-export":
@@ -74,6 +90,8 @@ def main(argv=None):
     else:
         result = evaluate_real_book_suite(entries, read_json(args.reviews))
     write_private(args.out, result)
+    if args.command == "check-source" and result["all_outputs_fit"] is not True:
+        print("Output token coverage incomplete. Check the private report before handoff.")
     print("Private real-book suite output written locally.")
 
 

@@ -14,6 +14,12 @@ from src.books.quarantine_validation import quarantine_request, validate_quarant
 from src.core.book_intelligence import STOP, words
 
 
+def semantic_pairs(data):
+    """Build identical input pairs for token checks and actual scoring."""
+    query = "Luận điểm chính của chương: " + data["chapter_title"]
+    return [(query, row["text"]) for row in data["source_sentences"]]
+
+
 def rank_candidates(payload, scores, *, include_partition=False):
     data = json.loads(payload)
     rows = data["source_sentences"]
@@ -105,10 +111,8 @@ class SemanticSelectionComparison:
             raise ValueError("Semantic selection aggregate budget exceeded")
         if time.monotonic_ns() >= self.deadline:
             raise TimeoutError("Semantic selection deadline exceeded")
-        query = "Luận điểm chính của chương: " + data["chapter_title"]
         self.pairs += n
-        scores, charged = self.scorer([(query, row["text"]) for row in rows],
-                                      remaining, self.deadline)
+        scores, charged = self.scorer(semantic_pairs(data), remaining, self.deadline)
         if type(charged) is not int or not n <= charged <= remaining:
             raise ValueError("Invalid semantic selection token accounting")
         self.tokens += charged

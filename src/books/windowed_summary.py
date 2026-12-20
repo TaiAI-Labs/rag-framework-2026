@@ -17,6 +17,29 @@ class BookWindow:
     outline: tuple
 
 
+def _window_ranges(text, starts, count_units, *, max_units, max_sentences, max_chars=16000):
+    """Plan exact, contiguous slices without choosing any excerpts."""
+    # Leading whitespace belongs to the first window. Inter-sentence
+    # whitespace belongs to the window on the left of the boundary.
+    boundaries = [0, *starts[1:], len(text)]
+    stack = [(0, len(starts))]
+    while stack:
+        a, b = stack.pop()
+        start, end = boundaries[a], boundaries[b]
+        units = None
+        if b - a <= max_sentences and end - start <= max_chars:
+            units = count_units(text[start:end])
+            if type(units) is not int or units <= 0:
+                raise ValueError("Invalid input counter result")
+        if units is None or units > max_units:
+            if b - a == 1:
+                raise ValueError("Indivisible sentence window exceeds budget")
+            mid = (a + b) // 2
+            stack.extend(((mid, b), (a, mid)))
+        else:
+            yield a, b, start, end, units
+
+
 def summarize_windows(chapters, count_units, *, max_units=4096, max_sentences=128,
                       max_chars=16000, sections=2, max_windows=4096):
     """Use a trusted counter on each exact source slice before accepting it.
@@ -43,29 +66,14 @@ def summarize_windows(chapters, count_units, *, max_units=4096, max_sentences=12
         if total_sentences > MAX_SENTENCES:
             raise ValueError("Book exceeds sentence budget")
         tokens = [words(span.text) for span in spans]
-        # Each boundary includes any inter-sentence whitespace in the left window.
-        boundaries = [0] + [span.start for span in spans[1:]] + [len(chapter.text)]
-        stack = [(0, len(spans))]
-        while stack:
-            a, b = stack.pop()
-            start, end = boundaries[a], boundaries[b]
-            count = b - a
-            units = None
-            if count <= max_sentences and end - start <= max_chars:
-                units = count_units(chapter.text[start:end])
-                if type(units) is not int or units <= 0:
-                    raise ValueError("Invalid input counter result")
-            if units is None or units > max_units:
-                if count == 1:
-                    raise ValueError("Indivisible sentence window exceeds budget")
-                mid = (a + b) // 2
-                stack.extend(((mid, b), (a, mid)))
-                continue
+        ranges = _window_ranges(chapter.text, [s.start for s in spans], count_units,
+                                max_units=max_units, max_sentences=max_sentences, max_chars=max_chars)
+        for a, b, start, end, units in ranges:
             if len(windows) >= max_windows:
                 raise ValueError("Book exceeds window count budget")
             outline = _outline(spans[a:b], tokens[a:b], chapter.title, sections)
             windows.append(BookWindow(chapter.key, fingerprint, start, end,
-                                      count, units, outline))
+                                      b - a, units, outline))
 
     if (sum(w.end - w.start for w in windows) != chars
             or sum(w.sentence_count for w in windows) != total_sentences):

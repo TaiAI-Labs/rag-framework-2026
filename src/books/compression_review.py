@@ -18,6 +18,8 @@ from src.core.book_intelligence import Excerpt, _outline, words
 WINDOW_SENTENCES = 16
 SELECTION_CAP = 3
 OUTPUT_CAP = 1024
+PAIR_BUDGET = 512
+TOKEN_BUDGET = 65536
 
 
 def prepare_compression_review(chapters, work):
@@ -116,7 +118,7 @@ def preflight_compression_reviews(chapters, work, reviews):
     """Verify completed labels and bounded source plan before model loading."""
     bundle = prepare_compression_review(chapters, work)
     important, other, unresolved = validate_reviews(bundle, reviews)
-    windows, blocked, pairs = _plan(bundle, 512)
+    windows, blocked, pairs = _plan(bundle, PAIR_BUDGET)
     return {"schema": "book-compression-preflight-v1",
             "bundle_digest": bundle["digest"],
             "review_digest": _digest({"bundle_digest": bundle["digest"], "reviews": reviews}),
@@ -133,7 +135,7 @@ def preflight_compression_reviews(chapters, work, reviews):
 
 
 def compare_reviewed_compression(chapters, work, reviews, scorer, count_units,
-                                 *, pair_budget=512, token_budget=65536, timeout_ms=120000,
+                                 *, pair_budget=PAIR_BUDGET, token_budget=TOKEN_BUDGET, timeout_ms=120000,
                                  include_partition=False):
     """Compare H, I and lexical at equal safe-source excerpt caps.
 

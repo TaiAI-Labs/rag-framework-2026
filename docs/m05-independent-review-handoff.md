@@ -66,13 +66,34 @@ If the owner chooses a single salience annotation exercise for both hierarchy an
 
 ```sh
 python -m scripts.book_real_suite compression-plan --input source.json --out compression-plan.json
+python -m scripts.book_real_suite check-source --input source.json --bundle bundle.json --plan compression-plan.json --model-dir /private/models/4fbe71308d6800b0dc717b8c148c8d399deb909d --out source-check.json
 # Only after both readers independently complete a.json and b.json:
 python -m scripts.book_real_suite preflight --input source.json --bundle bundle.json --plan compression-plan.json --review-a a.json --review-b b.json --out preflight.json
 python -m scripts.book_real_suite compression-export --input source.json --plan compression-plan.json --review-a a.json --review-b b.json --work-id WORK_ID --reader a --out compression-a.json
 python -m scripts.book_real_suite compression-export --input source.json --plan compression-plan.json --review-a a.json --review-b b.json --work-id WORK_ID --reader b --out compression-b.json
 ```
 
-Repeat export per work, use exactly matching work.json for compression validate/compare above. Export preflights every work and both full submissions; it preserves reviewer declarations and label values (including disagreement), binds the distinct compression digest and never generates labels or predictions. Outputs remain private. This removes duplicate annotation work, not the requirement for two actual independent readers. The owner must verify rights, source freeze chronology and independence. Original separate-template route remains supported; unchanged hierarchy and compression gates still apply. No real private input in GitHub Actions; local model execution remains required for private compression comparison.
+For separate reports, repeat export per work and use exactly matching work.json for compression validation and comparison. Export checks every work and both full submissions. It preserves reviewer declarations and label values (including disagreement), binds the separate compression digest and never generates labels or predictions. Keep all outputs private. The original separate-template route and the existing quality gates still apply.
+
+### Before sending the forms
+
+Run `check-source` on the exact prepared bundle and the frozen plan. It accepts no reviews. It checks the hierarchy's 4,096-byte UTF-8 windows, the 32-sentence limit, the 16-sentence compression windows, quarantined source and the 512-pair limit per work. An indivisible oversized sentence, flagged title or entirely excluded compression window prevents the check from completing. It never ranks sentences or runs a model.
+
+The optional `--model-dir` must point to the complete pinned local snapshot. It verifies the asset lock and uses only the tokenizer. It checks the 512-token pair limit and 65,536-token work limit without truncation. For each window it counts the tokens in every eligible full-size selection of distinct sentences, up to three. A window with no feasible selection stops the check. If some variants exceed 1,024 output tokens, `all_outputs_fit` is false. This warns of possible scoring failure. Without the tokenizer the field is null. Neither case authorizes skipping sentences or changing the cap.
+
+Keep the report private. It omits labels, work names and source text. Retain its digests and the original bundle. Any source change requires a new freeze before annotation. The coordinator must verify rights, edition, consent and timing outside the software.
+
+### One local comparison after both reviews
+
+For a shared review, the coordinator can run the two comparisons together and avoid per-work exports. Use the same reader order and a new destination.
+
+```sh
+python -m scripts.book_real_suite compare-shared --input source.json --bundle bundle.json --plan compression-plan.json --review-a a.json --review-b b.json --model-dir /private/models/4fbe71308d6800b0dc717b8c148c8d399deb909d --out comparison.json
+```
+
+This command checks the exact bundle, plan, reader submissions and input budgets across all works before scoring. It applies the original V1 and V2.2 rubric and evaluates the four frozen compression methods. The local CPU scorer receives safe title and sentence pairs. It loads once and shares each scoring call across the semantic methods. The command checks source and review digests, selections, pair counts and token charges. A failed check or interrupted model call produces no partial comparison file. A completed report may contain a failed quality gate.
+
+Compare `source_check.audit_digest` and `review_check.audit_digest` with the earlier reports made using the same snapshot. `hierarchy` contains the original per-work scores and quality gate. `compression` lists the method scores for each work in frozen order. No output establishes independent provenance or production readiness. Keep private inputs and results out of GitHub Actions.
 
 
 ### Check both submissions before scoring
@@ -80,6 +101,8 @@ Repeat export per work, use exactly matching work.json for compression validate/
 Use `preflight` for a shared review. It checks the exact bytes of the prepared bundle, recomputes the compression plan and validates both complete submissions for every work. It runs no model or selector. Each reader must use a single alias across all works. Scoring an assembled file directly also requires the same pair throughout. Alias comparison applies Unicode NFKC, case folding and whitespace normalization. Control and formatting characters are rejected. Keep each original file unchanged.
 
 The private report lists works in frozen order. It contains counts, per-work agreement, quarantine counts, compression capacity and digests. Compare `review_digest` with the result of `score` and each per-work `review_digest` with the corresponding compression validation. Keep the same reader order. A mismatch means the two calculations used different inputs.
+
+After the labels are complete, `hierarchy_capacity` reports how many agreed important sentences could survive the V2.2 window and chapter partitions with ideal rankings. A true `floors_excluded_by_partitions` means the frozen grouping alone prevents meeting one or both per-work floors. For example, four agreed important sentences among eight required selections cap conservative precision at 50%. Preserve the original result even when this happens. The bound does not predict the actual rankings.
 
 A completed command can report failed label checks. Preserve disagreement and the original sources. Do not change the plan, reviewer labels or thresholds to make them pass. The report omits individual labels and names. Keep it private because its digests can still link records. An operator must separately verify edition, authorization, consent, independent readership and when the plan was frozen. Precision, recall and F1 require the separate scoring step.
 

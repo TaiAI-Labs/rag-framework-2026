@@ -386,6 +386,15 @@ ghi với đúng cấu hình để khôi phục trước khi mở lại MCP. MCP
 [quy trình khôi phục](docs/transactional-index.md). Qdrant nhúng luôn yêu cầu
 một tiến trình duy nhất trên cùng `PERSIST_DIRECTORY`.
 
+#### Đánh giá tóm tắt sách với hai người đọc độc lập
+
+Xem [hướng dẫn M05b](docs/m05-independent-review-handoff.md) để chuẩn bị bản sách
+được phép sử dụng, cố định phiên bản và tạo phiếu đọc riêng. Trước khi giao phiếu,
+dùng `python -m scripts.book_real_suite check-source --help` để kiểm tra giới hạn
+đầu vào. Nếu đã chốt cả hai phép đánh giá trước khi đọc, `compare-shared` dùng
+chung hai phiếu để chấm tóm tắt theo chương và so sánh bốn cách chọn câu. Báo
+cáo giữ nguyên các ngưỡng nghiệm thu. Lưu sách, phiếu và kết quả ngoài Git.
+
 ### 4. Chạy Bằng Docker Compose (Production)
 
 ```powershell

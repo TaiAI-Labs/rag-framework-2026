@@ -2,7 +2,7 @@
 
 from src.books.claim_review_protocol import _digest
 from src.books.real_book_suite import _review_plan, prepare_real_book_suite
-from src.books.review_protocol import _reviewer_identity
+from src.books.review_protocol import _reviewer_identity, hierarchy_capacity
 
 
 def reviewer_template(entries, reviewer_id):
@@ -87,14 +87,18 @@ def prepare_compression_handoff(entries):
     return {**payload, "digest": _digest(payload)}
 
 
-def _validated_handoff(entries, first, second, plan):
-    """Check all works before returning any individual export or summary."""
-    from src.books.compression_review import preflight_compression_reviews
-
+def validate_compression_plan(entries, plan):
     expected = prepare_compression_handoff(entries)
     # Python equality alone treats e.g. 3.0 as the frozen integer 3.
     if plan != expected or _digest(plan) != _digest(expected):
         raise ValueError("Stale or invalid compression handoff plan")
+
+
+def _validated_handoff(entries, first, second, plan):
+    """Check all works before returning any individual export or summary."""
+    from src.books.compression_review import preflight_compression_reviews
+
+    validate_compression_plan(entries, plan)
     envelope = assemble_reviewer_files(entries, first, second)
     records = {}
     for entry, frozen, row in zip(entries, plan["works"], envelope["reviews"], strict=True):
@@ -111,9 +115,17 @@ def _validated_handoff(entries, first, second, plan):
 def preflight_shared_reviews(entries, first, second, plan):
     """Summarize both frozen protocols without predictions or reader identifiers."""
     envelope, records = _validated_handoff(entries, first, second, plan)
+    return _review_summary(entries, envelope, records, plan)
+
+
+def _review_summary(entries, envelope, records, plan):
     suite = prepare_real_book_suite(entries)
     rubric = suite["rubric"]
-    works = [summary for _, summary in records.values()]
+    works = []
+    for row in suite["works"]:
+        bundle = row["bundle"]
+        reviews, summary = records[bundle["work"]["work_id"]]
+        works.append({**summary, "hierarchy_capacity": hierarchy_capacity(bundle, reviews, rubric)})
     totals = {name: sum(work[name] for work in works)
               for name in ("agreed_important", "agreed_other", "unresolved")}
     checks = {

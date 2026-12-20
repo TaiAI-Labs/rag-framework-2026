@@ -40,18 +40,43 @@ def calibrate(rows, scores):
     return thresholds, metrics
 
 
+def load_book_tokenizer(model_dir):
+    """Check the entire pinned snapshot and open only the local tokenizer."""
+    path = verified_local_assets(model_dir)
+    if path.name != REVISION:
+        raise ValueError("Expected pinned reranker snapshot directory")
+    manifest = verify_locked_snapshot(path, REVISION, pinned_manifest("reranker"))
+    from transformers import AutoTokenizer
+    tokenizer = AutoTokenizer.from_pretrained(
+        str(path), revision="4fbe71308d6800b0dc717b8c148c8d399deb909d",
+        local_files_only=True, trust_remote_code=False)
+    return path, manifest, tokenizer
+
+
+def encode_book_pairs(tokenizer, pairs):
+    """Encode without truncation for preflight and CPU inference."""
+    if not 1 <= len(pairs) <= MAX_CANDIDATES * 2:
+        raise ValueError("Invalid pair count")
+    encoded, total = [], 0
+    for query, sentence in pairs:
+        item = tokenizer(query, sentence, truncation=False, add_special_tokens=True)
+        count = len(item["input_ids"])
+        if not 1 <= count <= MAX_PAIR_TOKENS:
+            raise ValueError("Pair exceeds token limit")
+        encoded.append(item)
+        total += count
+    if total + len(pairs) > MAX_AGGREGATE_TOKENS:
+        raise ValueError("Aggregate pair budget exceeded")
+    return encoded, total
+
+
 class _BookPairScorer:
     def __init__(self, model_dir, profile_id, calibration_rows):
         import torch
-        from transformers import AutoModelForSequenceClassification, AutoTokenizer
+        from transformers import AutoModelForSequenceClassification
 
-        path = verified_local_assets(model_dir)
-        if path.name != REVISION:
-            raise ValueError("Expected pinned reranker snapshot directory")
-        self.asset_manifest = verify_locked_snapshot(path, REVISION, pinned_manifest("reranker"))
+        path, self.asset_manifest, self.tokenizer = load_book_tokenizer(model_dir)
         self.profile_id = profile_id
-        self.tokenizer = AutoTokenizer.from_pretrained(str(path), revision="4fbe71308d6800b0dc717b8c148c8d399deb909d",
-                                                       local_files_only=True, trust_remote_code=False)
         self.model = AutoModelForSequenceClassification.from_pretrained(
             str(path), revision="4fbe71308d6800b0dc717b8c148c8d399deb909d",
             local_files_only=True, trust_remote_code=False, use_safetensors=True,
@@ -67,19 +92,7 @@ class _BookPairScorer:
         self._thresholds = MappingProxyType(thresholds)
 
     def _encode_pairs(self, pairs):
-        if not 1 <= len(pairs) <= MAX_CANDIDATES * 2:
-            raise ValueError("Invalid pair count")
-        encoded, total = [], 0
-        for query, sentence in pairs:
-            item = self.tokenizer(query, sentence, truncation=False, add_special_tokens=True)
-            count = len(item["input_ids"])
-            if not 1 <= count <= MAX_PAIR_TOKENS:
-                raise ValueError("Pair exceeds token limit")
-            encoded.append(item)
-            total += count
-        if total + len(pairs) > MAX_AGGREGATE_TOKENS:
-            raise ValueError("Aggregate pair budget exceeded")
-        return encoded, total
+        return encode_book_pairs(self.tokenizer, pairs)
 
     def _score(self, encoded, deadline, progress=None):
         import torch

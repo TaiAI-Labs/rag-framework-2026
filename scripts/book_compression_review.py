@@ -12,6 +12,12 @@ from src.books.compression_review import (
 from src.core.book_intelligence import BookChapter
 
 
+def calibration_rows():
+    dev_path = Path(__file__).resolve().parents[1] / "evals/evidence_calibration/dev.jsonl"
+    return [json.loads(line) for line in dev_path.read_text(encoding="utf-8").splitlines()
+            if line.strip()]
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -47,10 +53,7 @@ def main(argv=None):
         reviews = [read_json(args.review_a), read_json(args.review_b)]
         preflight_compression_reviews(chapters, work, reviews)
         from src.core.book_semantic_scorer import BookSemanticScorer
-        dev_path = Path(__file__).resolve().parents[1] / "evals/evidence_calibration/dev.jsonl"
-        dev = [json.loads(line) for line in dev_path.read_text(encoding="utf-8").splitlines()
-               if line.strip()]
-        scorer = BookSemanticScorer(args.model_dir, dev)
+        scorer = BookSemanticScorer(args.model_dir, calibration_rows())
 
         def count(text):
             return len(scorer.adapter.tokenizer.encode(text, add_special_tokens=False, truncation=False))

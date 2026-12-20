@@ -3,11 +3,61 @@ from hashlib import sha256
 import json
 import unicodedata
 
-from src.books.windowed_summary import reduce_windows, summarize_windows
+from src.books.windowed_summary import _window_ranges, reduce_windows, summarize_windows
 from src.core.book_intelligence import _check_chapters, _spans, analyze_book, digest
 
 LABELS = frozenset(("important", "other", "uncertain"))
 MAX_REVIEW_SENTENCES = 512
+REVIEW_WINDOW_LIMITS = {"max_units": 4096, "max_sentences": 32}
+
+
+def _utf8_bytes(text):
+    return len(text.encode("utf-8"))
+
+
+def _chapter_ranges(chapter):
+    starts = [s["start"] for s in chapter["sentences"]]
+    return _window_ranges(chapter["text"], starts, _utf8_bytes, **REVIEW_WINDOW_LIMITS)
+
+
+def review_window_counts(bundle):
+    """Use the hierarchy's exact boundary rules without running a selector."""
+    count = total = largest = 0
+    for chapter in bundle["chapters"]:
+        for *_, units in _chapter_ranges(chapter):
+            count += 1
+            total += units
+            largest = max(largest, units)
+    return {"hierarchy_windows": count, "source_utf8_bytes": total, "max_window_bytes": largest}
+
+
+def hierarchy_capacity(bundle, reviews, rubric):
+    """Post-label upper bound for both stages of V2.2, ignoring ranking."""
+    first, second = (review["labels"] for review in reviews)
+    important = {k for k, label in first.items() if label == second[k] == "important"}
+    sections = rubric["sections_per_chapter"]
+
+    def eligible(flags):
+        # Each equal-count group can supply exactly one candidate. A hit
+        # remains possible only when its group contains an important span.
+        n = len(flags)
+        k = min(sections, n)
+        return [any(flags[i*n//k:(i+1)*n//k]) for i in range(k)]
+
+    selected = hits = 0
+    for chapter in bundle["chapters"]:
+        flags = [row["id"] in important for row in chapter["sentences"]]
+        candidates = []
+        for a, b, *_ in _chapter_ranges(chapter):
+            candidates.extend(eligible(flags[a:b]))
+        groups = eligible(candidates)
+        selected += len(groups)
+        hits += sum(groups)
+    precision, recall = hits / selected, hits / len(important)
+    return {"selected": selected, "important_hit_upper_bound": hits,
+            "precision_conservative_upper_bound": precision, "recall_upper_bound": recall,
+            "floors_excluded_by_partitions": (precision < rubric["min_conservative_precision_per_work"]
+                                               or recall < rubric["min_recall_per_work"])}
 
 
 def _reviewer_identity(value):
@@ -97,11 +147,8 @@ def evaluate_review(chapters, work, reviews, *, sections=4):
 
     # Labels never enter either extractive algorithm.
     baseline = analyze_book(chapters, sections_per_chapter=sections)
-    def counter(text):
-        return len(text.encode("utf-8"))
-    windows = summarize_windows(chapters, counter, max_units=4096, max_sentences=32, sections=sections)
-    reduced = reduce_windows(chapters, windows, counter, max_units=4096,
-                             max_sentences=32, sections=sections)
+    windows = summarize_windows(chapters, _utf8_bytes, **REVIEW_WINDOW_LIMITS, sections=sections)
+    reduced = reduce_windows(chapters, windows, _utf8_bytes, **REVIEW_WINDOW_LIMITS, sections=sections)
 
     def metrics(selected):
         tp = len(selected & important)
