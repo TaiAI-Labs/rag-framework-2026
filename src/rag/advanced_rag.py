@@ -1040,8 +1040,10 @@ Trả lời bằng ID các tài liệu hữu ích, cách nhau bởi dấu phẩy
 
         Raises:
             ValueError: the file name belongs to several documents
+            IndexRecoveryRequired: the index is blocked or its journal lease ended
         """
         with self._index_lock.read():
+            self._assert_index_available()
             chunks = [
                 chunk for chunk in self._chunks
                 if str((chunk.metadata or {}).get("source") or "") == document

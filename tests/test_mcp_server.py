@@ -93,6 +93,39 @@ def test_the_agent_can_only_read_unless_writes_are_allowed(served, monkeypatch, 
     ]
 
 
+def test_read_document_rejects_a_blocked_index_even_for_a_cached_passage(served):
+    server, rag, _ = served
+    params = {"document": "so_dua.md", "offset": 100, "max_chars": 100}
+    page = call(server, "read_document", params)["structuredContent"]["text"]
+    assert len(page) == 100
+    rag._index_failed = True
+    result = call(server, "read_document", params)
+    assert "check recovery" in error_text(result)
+    assert page not in str(result)
+    assert not result.get("structuredContent")
+
+
+def test_recovery_errors_are_consistent_across_mcp_tools(tmp_path):
+    from src.core.index_transaction import IndexRecoveryRequired
+
+    def unavailable():
+        raise IndexRecoveryRequired("unavailable collection private-collection-name")
+
+    (tmp_path / "note.txt").write_text("a note", encoding="utf-8")
+    server = create_server(factory=unavailable, warm_up=False, allow_write=True, ingest_root=str(tmp_path))
+    results = run(server, [
+        ("search", {"query": "a note"}),
+        ("list_documents", {}),
+        ("read_document", {"document": "note.txt"}),
+        ("add_documents", {"paths": ["note.txt"]}),
+        ("delete_documents", {"filter": {"file_name": "note.txt"}}),
+    ])
+    for result in results:
+        assert "check recovery" in error_text(result)
+        assert "private-collection-name" not in str(result)
+        assert not result.get("structuredContent")
+
+
 def test_search_ranks_passages_and_adds_cards_without_calling_the_llm(served):
     server, _, chat = served
     calls_before = len(chat.prompts)

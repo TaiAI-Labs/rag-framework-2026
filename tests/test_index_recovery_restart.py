@@ -51,6 +51,19 @@ def test_released_lease_cannot_clear_the_replacement_owners_work(monkeypatch, tm
         current.vector_store.close()
 
 
+def test_released_lease_cannot_serve_a_stale_document(monkeypatch, tmp_path):
+    owner = pipeline(monkeypatch, tmp_path)
+    try:
+        owner.add_texts(["committed"], metadatas=[{"source": "original.txt"}])
+        assert owner.document_text("original.txt")["text"] == "committed"
+        owner.close_transaction_journal()
+        with pytest.raises(IndexRecoveryRequired, match="lease"):
+            owner.document_text("original.txt")
+    finally:
+        owner.close_transaction_journal()
+        owner.vector_store.close()
+
+
 def test_failed_restore_releases_owned_client_even_with_live_traceback(monkeypatch, tmp_path):
     def fail(self, **kwargs):
         _ = self.vector_store.store

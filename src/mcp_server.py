@@ -31,6 +31,7 @@ import logging
 import sys
 import threading
 from contextlib import asynccontextmanager
+from functools import wraps
 from pathlib import Path
 from typing import Annotated, Any, Callable, Dict, List, Literal, Optional
 
@@ -45,6 +46,8 @@ except ImportError:  # mcp 1.x, e.g. beside packages that pin it
     from mcp.server.fastmcp.exceptions import ToolError
     MCP_V1 = True
 from mcp.types import ToolAnnotations
+
+from src.core.index_transaction import IndexRecoveryRequired
 
 logger = logging.getLogger(__name__)
 
@@ -213,6 +216,18 @@ def _files_under(paths: List[str], root: Path) -> Dict[str, Path]:
     return files
 
 
+def _index_tool(fn):
+    """Give MCP clients one actionable error without exposing journal details."""
+    @wraps(fn)
+    def run(*args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except IndexRecoveryRequired:
+            raise ToolError("Index unavailable. Ask the operator to check recovery and restart.") from None
+
+    return run
+
+
 def create_server(
     rag: Any = None,
     factory: Optional[Callable[[], Any]] = None,
@@ -255,6 +270,7 @@ def create_server(
         return rag
 
     @server.tool(annotations=READ_ONLY)
+    @_index_tool
     def search(
         query: Annotated[str, Field(min_length=1, description="What to look for, in the documents' language")],
         k: Annotated[Optional[int], Field(
@@ -274,6 +290,7 @@ def create_server(
         return SearchResult(query=query, hits=[_hit(i, doc) for i, doc in enumerate(docs, 1)])
 
     @server.tool(annotations=READ_ONLY)
+    @_index_tool
     def list_documents(
         include_cards: Annotated[bool, Field(
             description="Add each document's card: a summary with characters, events and motifs",
@@ -290,6 +307,7 @@ def create_server(
         )
 
     @server.tool(annotations=READ_ONLY)
+    @_index_tool
     def read_document(
         document: Annotated[str, Field(
             min_length=1, description="Its source (from list_documents or a search hit), or its file name",
@@ -319,6 +337,7 @@ def create_server(
         return server
 
     @server.tool(annotations=WRITES)
+    @_index_tool
     def add_documents(
         paths: Annotated[List[str], Field(
             min_length=1, description="Files or folders under the server's ingest root (relative paths start there)",
@@ -334,6 +353,7 @@ def create_server(
         return AddResult(files=sorted(files), chunks=chunks)
 
     @server.tool(annotations=DELETES)
+    @_index_tool
     def delete_documents(
         filter: Annotated[Dict[str, Any], Field(
             min_length=1, description='Which documents, e.g. {"file_name": "tam_cam.md"}; a list value matches any item',

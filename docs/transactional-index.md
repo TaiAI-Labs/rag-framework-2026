@@ -37,6 +37,12 @@ Stop serving the affected index and preserve the journal, storage and original e
 
 Calling `close_transaction_journal()` ends that pipeline's lease. Discard the pipeline after shutdown. A released journal cannot begin work, replay or clear a replacement owner's transaction. If startup fails, the pipeline closes the Qdrant client it created, preserving the original exception. A caller-supplied store remains the caller's responsibility.
 
+The full-text reader checks index availability under the same read lock as
+search and document listing. This includes follow-up pages and missing names.
+When recovery is required, MCP tools return an error without document text,
+collection names or journal details. Restart the owning pipeline only after
+checking storage and the original failure.
+
 Run `python -m pytest -q tests/test_index_recovery_restart.py tests/test_index_transaction.py` with an isolated `QDRANT_TEST_URL` to cover both the embedded and server paths. The tests simulate lost responses after acknowledged writes and an interrupted restart. Delayed writes that arrive after rollback remain outside this guarantee.
 
 ### Reusing an embedded Qdrant collection name
