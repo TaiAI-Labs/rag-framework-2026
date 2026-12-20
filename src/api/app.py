@@ -68,7 +68,7 @@ from src.rag.security import EVIDENCE_POLICY
 from src.auth import RateLimiter
 from src.core.document_loader import DocumentLoader
 from src.monitoring import LangfuseTracer
-from src.utils.config import Config, pipeline_settings
+from src.utils.config import Config, pipeline_settings, resolve_index_journal_path
 
 logger = logging.getLogger(__name__)
 
@@ -519,9 +519,10 @@ def create_app(
         raise ValueError("Production requires INGEST_JOB_STATE_PATH")
     if production and not scoped_keys["admin"]:
         raise ValueError("Production requires an admin key")
-    journal_path = kwargs.pop("transaction_journal_path", config.get("INDEX_JOURNAL_PATH") or None)
-    if production and not journal_path:
-        journal_path = str(Path(job_state_path).resolve().parent / "index-journal.sqlite3")
+    journal_path = resolve_index_journal_path(
+        kwargs.pop("transaction_journal_path", config.get("INDEX_JOURNAL_PATH")),
+        job_state_path, production,
+    )
 
     max_multimodal_files = max(1, int(kwargs.pop(
         "max_multimodal_files",

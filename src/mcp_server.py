@@ -32,7 +32,7 @@ import json
 import logging
 import sys
 import threading
-from contextlib import asynccontextmanager
+from contextlib import ExitStack, asynccontextmanager, contextmanager
 from functools import wraps
 from pathlib import Path
 from typing import Annotated, Any, Callable, Dict, List, Literal, Optional
@@ -412,6 +412,41 @@ def create_server(
     return server
 
 
+@contextmanager
+def _cli_factory(settings, kb, allow_write):
+    """Own the CLI resources across client sessions, including background warm-up."""
+    from src.rag import AdvancedRAG
+    from src.rag.knowledge_bases import KnowledgeBases
+
+    guard = threading.Lock()
+    closed = False
+    with ExitStack() as lifetime:
+        def build():
+            with guard, ExitStack() as opening:
+                if closed:
+                    raise IndexRecoveryRequired("MCP server stopped")
+                owner = AdvancedRAG(**settings)
+                opening.callback(owner.vector_store.close)
+                opening.callback(owner.close_transaction_journal)
+                rag = owner
+                if kb != "default":
+                    kbs = KnowledgeBases(owner, lambda **shared: AdvancedRAG(**{**settings, **shared}))
+                    opening.callback(kbs.close_journals)
+                    rag = kbs.get(kb, create=allow_write)
+                    if rag is None:
+                        raise ValueError(f"Unknown knowledge base {kb!r}")
+                lifetime.enter_context(opening.pop_all())
+                logger.info(f"Knowledge base {kb!r} ready: {rag.num_documents} documents, {rag.num_chunks} chunks")
+                return rag
+
+        try:
+            yield build
+        finally:
+            # Wait for any in-flight load. A later warm-up cannot reacquire a lease.
+            with guard:
+                closed = True
+
+
 def main(argv: Optional[List[str]] = None) -> None:
     parser = argparse.ArgumentParser(description="Serve the RAG knowledge base over MCP")
     parser.add_argument("--transport", choices=["stdio", "streamable-http"], default="stdio")
@@ -436,38 +471,34 @@ def main(argv: Optional[List[str]] = None) -> None:
     # stdout carries the protocol over stdio: logs go to stderr.
     logging.basicConfig(level=logging.INFO, stream=sys.stderr)
 
-    from src.utils.config import Config, pipeline_settings
+    from src.utils.config import Config, pipeline_settings, resolve_index_journal_path
 
-    settings = pipeline_settings(Config(args.env_file))
-    # Imported before serving, not in the warm-up thread: on Windows, importing
-    # torch and friends while the stdio transport waits on stdin hung (mcp 1.x).
-    # Loading the models still happens in the background.
-    from src.rag import AdvancedRAG
-
-    def build():
-        rag = AdvancedRAG(**settings)
-        if args.kb != "default":
-            from src.rag.knowledge_bases import KnowledgeBases
-
-            kbs = KnowledgeBases(rag, lambda **shared: AdvancedRAG(**{**settings, **shared}))
-            rag = kbs.get(args.kb, create=args.allow_write)
-            if rag is None:
-                raise ValueError(f"Unknown knowledge base {args.kb!r}: {', '.join(kbs.names())}")
-        logger.info(f"Knowledge base {args.kb!r} ready: {rag.num_documents} documents, {rag.num_chunks} chunks")
-        return rag
+    config = Config(args.env_file)
+    settings = pipeline_settings(config)
+    production = config.get_bool("RAG_PRODUCTION", default=False)
+    settings.update(
+        transaction_journal_path=resolve_index_journal_path(
+            config.get("INDEX_JOURNAL_PATH"), config.get("INGEST_JOB_STATE_PATH"), production,
+        ),
+        recover_on_open=args.allow_write,
+        strict_restore=production,
+        secure_generation=production,
+    )
 
     http = {"host": args.host, "port": args.port} if args.transport != "stdio" else {}
-    server = create_server(
-        factory=build,
-        allow_write=args.allow_write,
-        ingest_root=args.ingest_root,
-        warm_up=not args.lazy,
-        **(http if MCP_V1 else {}),
-    )
-    if MCP_V1 or not http:
-        server.run(args.transport)
-    else:
-        server.run(args.transport, **http)
+    # Import torch before stdio starts on Windows. Models still load in the background.
+    with _cli_factory(settings, args.kb, args.allow_write) as build:
+        server = create_server(
+            factory=build,
+            allow_write=args.allow_write,
+            ingest_root=args.ingest_root,
+            warm_up=not args.lazy,
+            **(http if MCP_V1 else {}),
+        )
+        if MCP_V1 or not http:
+            server.run(args.transport)
+        else:
+            server.run(args.transport, **http)
 
 
 if __name__ == "__main__":

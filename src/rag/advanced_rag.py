@@ -293,11 +293,14 @@ class AdvancedRAG:
         strict_restore: bool = False,
         transaction_journal_path: Optional[str] = None,
         secure_generation: bool = False,
+        recover_on_open: bool = True,
     ):
         """
         Initialize Advanced RAG.
 
         Args:
+            recover_on_open: Replay interrupted writes at startup. When false,
+                refuse a pending journal without replaying it.
             llm_provider: LLM provider
             llm_model: LLM model name (default: the provider's default model)
             llm_api_key: LLM API key
@@ -551,7 +554,9 @@ class AdvancedRAG:
                 if self._graph is not None:
                     stores.extend([self._graph.entity_store, self._graph.report_store])
                     self._graph.strict_updates = True
-                self._journal = IndexJournal(transaction_journal_path, stores)
+                self._journal = IndexJournal(
+                    transaction_journal_path, stores, recover_on_open=recover_on_open,
+                )
 
             # Replay undo before rebuilding BM25, counts and parent lookups.
             if persist_directory or vector_store_provider in ("qdrant", "chroma"):

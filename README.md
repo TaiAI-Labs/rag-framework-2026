@@ -371,10 +371,20 @@ Hai thư mục có cùng tên tệp và cùng nội dung vẫn là hai nguồn �
 khi nhập lại đúng nguồn và phiên bản còn trong chỉ mục. Nếu đã mất một bản do
 trùng mã ở phiên bản cũ, cần nhập lại bản đó từ tệp gốc.
 
-Lần khởi động đầu mất khoảng 10 giây (import torch); model nạp ở nền nên lời gọi đầu tiên
-có thể chờ thêm. Qdrant nhúng (`PERSIST_DIRECTORY`, không có `QDRANT_URL`) chỉ mở được
-từ một process: chạy API hoặc MCP server trên cùng thư mục, không chạy cả hai, hoặc cho cả hai
-dùng một Qdrant server. Server chạy được với `mcp` 1.26+ và 2.x.
+Lần khởi động đầu có thể mất khoảng 10 giây khi nạp torch. Model nạp ở nền nên lời
+gọi đầu tiên có thể chờ thêm. Server chạy được với `mcp` 1.26+ và 2.x.
+
+Mỗi chỉ mục Qdrant có nhật ký giao dịch cần một tiến trình sở hữu duy nhất, kể cả
+khi dùng `QDRANT_URL`. Dừng API trước khi chuyển sang MCP và ngược lại. Dùng cùng
+`INDEX_JOURNAL_PATH` tuyệt đối trên cùng máy cho cả hai. Khi bật `RAG_PRODUCTION`,
+mặc định là `index-journal.sqlite3` cạnh `INGEST_JOB_STATE_PATH`. Kho có tên dùng
+nhật ký riêng cạnh nhật ký mặc định. Khóa cục bộ không điều phối các máy khác.
+
+Nếu còn giao dịch bị ngắt, MCP chỉ đọc từ chối phục vụ. Khởi động lại tiến trình
+ghi với đúng cấu hình để khôi phục trước khi mở lại MCP. MCP chạy với
+`--allow-write` cũng có thể khôi phục và cho phép công cụ ghi, xóa. Xem
+[quy trình khôi phục](docs/transactional-index.md). Qdrant nhúng luôn yêu cầu
+một tiến trình duy nhất trên cùng `PERSIST_DIRECTORY`.
 
 ### 4. Chạy Bằng Docker Compose (Production)
 

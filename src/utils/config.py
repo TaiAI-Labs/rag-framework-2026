@@ -354,6 +354,17 @@ class Config:
         }
 
 
+def resolve_index_journal_path(
+    configured: Optional[str], job_state_path: Optional[str], production: bool
+) -> Optional[str]:
+    """The API and standalone MCP must take the same local collection lease."""
+    if configured or not production:
+        return configured or None
+    if not job_state_path:
+        raise ValueError("Production requires INGEST_JOB_STATE_PATH")
+    return str(Path(job_state_path).resolve().parent / "index-journal.sqlite3")
+
+
 def pipeline_settings(config: Optional[Config] = None) -> Dict[str, Any]:
     """
     AdvancedRAG keyword arguments from the environment (.env).

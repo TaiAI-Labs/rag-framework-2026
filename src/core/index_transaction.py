@@ -33,7 +33,7 @@ def _sync_directory(path):
 class IndexJournal:
     POINT_BATCH_SIZE = 128
 
-    def __init__(self, path, stores):
+    def __init__(self, path, stores, *, recover_on_open=True):
         self.path = Path(path).resolve()
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         stores = tuple(stores)
@@ -56,6 +56,27 @@ class IndexJournal:
         # journal owner. It cannot protect external Qdrant clients.
         self._lease = open(str(self.path) + ".lock", "a+b")
         try:
+            self._claim_lease()
+            fd = os.open(self.path, os.O_CREAT | os.O_RDWR, 0o600)
+            os.close(fd)
+            with self._db() as db:
+                db.execute("CREATE TABLE IF NOT EXISTS tx (identity TEXT NOT NULL)")
+                db.execute("CREATE TABLE IF NOT EXISTS undo (seq INTEGER PRIMARY KEY, data TEXT NOT NULL)")
+                if not recover_on_open and db.execute(
+                    "SELECT 1 FROM tx UNION ALL SELECT 1 FROM undo LIMIT 1"
+                ).fetchone():
+                    raise IndexRecoveryRequired("Pending journal requires a recovery owner")
+            _sync_directory(self.path.parent)
+            if recover_on_open:
+                self.recover()
+        except BaseException:
+            self.close()
+            raise
+        for store in stores:
+            store._journal = self
+
+    def _claim_lease(self):
+        try:
             if os.name == "nt":
                 import msvcrt
                 self._lease.seek(0)
@@ -67,18 +88,8 @@ class IndexJournal:
             else:
                 import fcntl
                 fcntl.flock(self._lease.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            fd = os.open(self.path, os.O_CREAT | os.O_RDWR, 0o600)
-            os.close(fd)
-            with self._db() as db:
-                db.execute("CREATE TABLE IF NOT EXISTS tx (identity TEXT NOT NULL)")
-                db.execute("CREATE TABLE IF NOT EXISTS undo (seq INTEGER PRIMARY KEY, data TEXT NOT NULL)")
-            _sync_directory(self.path.parent)
-            self.recover()
-        except BaseException:
-            self.close()
-            raise
-        for store in stores:
-            store._journal = self
+        except OSError as exc:
+            raise IndexRecoveryRequired("Could not acquire index journal lease") from exc
 
     @contextmanager
     def _db(self):
