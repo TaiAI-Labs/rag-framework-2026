@@ -33,6 +33,7 @@ from dataclasses import dataclass, field
 
 from langchain_core.documents import Document
 
+from src.core.document_loader import source_position
 from src.monitoring.tracing import step
 
 logger = logging.getLogger(__name__)
@@ -1043,13 +1044,17 @@ Passage / Đoạn văn:"""
     def _document_key(self, doc: Document) -> str:
         """Build a stable key for deduplicating retrieved documents."""
         metadata = doc.metadata or {}
+        # Merge vector and lexical hits for the same child, but keep separate
+        # occurrences even in old indexes without stable chunk IDs.
         key_parts = [
             str(metadata.get("source", "")),
-            str(metadata.get("page_number", "")),
+            str(metadata.get("chunk_id", "")),
+            str(source_position(metadata)),
+            str(metadata.get("parent_start_index", "")),
             str(metadata.get("start_index", "")),
-            doc.page_content[:500],
+            doc.page_content,
         ]
-        raw_key = "\n".join(key_parts)
+        raw_key = repr(key_parts)
         return hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
 
     def _filter_documents(

@@ -195,6 +195,51 @@ def test_read_document_pages_through_long_texts(served):
     assert LONG_STORY.startswith(first["text"])
 
 
+def test_page_version_cannot_silently_switch_to_a_replacement(served, tmp_path):
+    server, rag, _ = served
+    path = tmp_path / "new.txt"
+    path.write_text(LONG_STORY, encoding="utf-8")
+    rag.add_files({path.name: path})
+    args = {"document": path.name, "max_chars": 100}
+    first = call(server, "read_document", args)["structuredContent"]
+    args.update(offset=first["next_offset"], expected_version=first["version"])
+    assert call(server, "read_document", args)["structuredContent"]["text"] == LONG_STORY[100:200]
+    path.write_text(LONG_STORY + " Kết thúc.", encoding="utf-8")
+    rag.add_files({path.name: path})
+    result = call(server, "read_document", args)
+    assert "version changed" in error_text(result)
+    assert not result.get("structuredContent")
+    assert call(server, "read_document", {"document": path.name})["structuredContent"]["version"] != first["version"]
+
+
+def test_read_document_bounds_and_clips_positions(served, tmp_path):
+    from src.mcp_server import MAX_PAGE_POSITIONS
+
+    server, rag, _ = served
+    path = tmp_path / "books.csv"
+    size = MAX_PAGE_POSITIONS + 2
+    path.write_text("Tên\n" + "Sách\n" * size, encoding="utf-8")
+    rag.add_files({path.name: path})
+    args = {"document": path.name}
+    first = call(server, "read_document", args)["structuredContent"]
+    assert len(first["positions"]) == MAX_PAGE_POSITIONS
+    second = call(server, "read_document", {
+        **args, "offset": first["next_offset"], "expected_version": first["version"],
+    })["structuredContent"]
+    text = first["text"] + second["text"]
+    assert second["next_offset"] is None and first["next_offset"] == len(first["text"])
+    assert text == "\n\n".join(["Tên: Sách"] * size)
+    for n, span in enumerate(first["positions"] + second["positions"], 1):
+        assert span["position"] == {"row_number": n}
+        assert text[span["start"]:span["end"]] == "Tên: Sách"
+    clipped = call(server, "read_document", {**args, "offset": 2, "max_chars": 100})["structuredContent"]
+    assert clipped["positions"][0]["start"] == 2
+    assert clipped["positions"][-1]["end"] == 102
+    hits = call(server, "search", {"query": "Sách", "filter": {"row_number": 2}})["structuredContent"]["hits"]
+    assert hits and all(h["position"] == {"row_number": 2} for h in hits)
+    assert all(h["source_sha256"] == first["source_sha256"] for h in hits)
+
+
 def test_read_document_by_source_and_unknown_or_ambiguous_names(served, tmp_path):
     server, rag, _ = served
     source = next(doc["source"] for doc in rag.list_documents() if doc["file_name"] == "thach_sanh.md")

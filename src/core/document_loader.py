@@ -22,12 +22,31 @@ Usage:
 import json
 import csv
 import hashlib
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Optional, Dict, Any, Union, Iterable
 from dataclasses import dataclass, field
 
 from langchain_core.documents import Document
+
+
+POSITION_FIELDS = ("page_number", "row_number", "item_index", "page")
+
+
+def source_digest(metadata: Dict[str, Any]) -> Optional[str]:
+    """Return a well-formed declared file digest, if present."""
+    value = metadata.get("source_sha256")
+    return value if isinstance(value, str) and re.fullmatch("[0-9a-f]{64}", value) else None
+
+
+def source_position(metadata: Dict[str, Any]) -> tuple[tuple[str, int], ...]:
+    """Identify a loaded part of a document without renumbering skipped PDF pages."""
+    return tuple(
+        (name, value) for name in POSITION_FIELDS
+        if type(value := metadata.get(name)) is int
+        and value >= (0 if name in ("item_index", "page") else 1)
+    )
 
 
 @dataclass

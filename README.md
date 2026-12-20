@@ -342,7 +342,7 @@ chung một index.
 |---------|----------|
 | `search` | Hybrid search + reranker, trả k đoạn văn (`[S1]`, `[S2]`...) kèm điểm; thẻ tài liệu và ngữ cảnh graph được thêm khi chúng xếp trên một đoạn văn. Nhận `filter` metadata |
 | `list_documents` | Tài liệu đã index, số chunk, thẻ, thực thể; `include_cards=true` trả cả thẻ của từng tài liệu |
-| `read_document` | Toàn văn một tài liệu (dựng lại từ các đoạn đã index), đọc theo trang |
+| `read_document` | Văn bản dựng lại từ các đoạn đã lập chỉ mục, có vị trí nguồn và mã phiên bản để đọc tiếp |
 | `add_documents`, `delete_documents` | Chỉ có khi chạy với `--allow-write`; `add_documents` chỉ đọc file trong `--ingest-root` |
 
 ```powershell
@@ -352,6 +352,19 @@ py -m src.mcp_server --transport streamable-http --port 8001   # hoặc qua HTTP
 py -m src.mcp_server --allow-write --ingest-root D:/truyen     # cho agent thêm/xoá tài liệu
 py -m src.mcp_server --kb hr                                    # phục vụ một kho tri thức khác
 ```
+
+Để trích dẫn, lấy `position` trên đoạn tìm được hoặc `positions` trên trang đang đọc.
+`page_number` là trang PDF tính từ 1, kể cả các trang trắng đã bỏ qua. `row_number` là
+dòng dữ liệu CSV tính từ 1 sau tiêu đề và `item_index` là phần tử JSON tính từ 0.
+Mỗi khoảng `[start, end)` tính theo ký tự trong toàn bộ văn bản đã dựng lại. Trừ
+`offset` của trang để cắt đoạn tương ứng trong `text`. Khoảng này có thể khác vị trí
+trong tệp gốc do việc tách đoạn và chuẩn hóa khoảng trắng. Nếu có, `source_sha256`
+cho biết mã băm tệp lúc lập chỉ mục.
+
+Đọc tiếp bằng `offset=next_offset` và `expected_version=version` từ phản hồi trước.
+Mỗi phản hồi có tối đa 128 khoảng vị trí nên có thể ngắn hơn `max_chars`. Khi
+`next_offset` là `null`, đã đến cuối. Nếu phiên bản thay đổi, đọc lại từ đầu để
+tránh ghép văn bản từ hai lần cập nhật khác nhau.
 
 Lần khởi động đầu mất khoảng 10 giây (import torch); model nạp ở nền nên lời gọi đầu tiên
 có thể chờ thêm. Qdrant nhúng (`PERSIST_DIRECTORY`, không có `QDRANT_URL`) chỉ mở được

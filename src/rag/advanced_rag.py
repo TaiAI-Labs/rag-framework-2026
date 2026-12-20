@@ -40,13 +40,14 @@ import re
 import threading
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from itertools import groupby
 from typing import List, Optional, Dict, Any, Tuple, Union, Generator
 from pathlib import Path
 
 import numpy as np
 from langchain_core.documents import Document
 
-from src.core.document_loader import DocumentLoader
+from src.core.document_loader import DocumentLoader, POSITION_FIELDS, source_digest, source_position
 from src.core.text_splitter import TextSplitter
 from src.core.embeddings import EmbeddingsManager
 from src.core.late_chunking import late_chunker_for, token_limit
@@ -1035,11 +1036,11 @@ Trả lời bằng ID các tài liệu hữu ích, cách nhau bởi dấu phẩy
                 ``file_name`` when no source matches
 
         Returns:
-            Dict with ``source``, ``file_name`` and ``text``; None when no
-            document matches
+            Source, file name, declared file SHA-256, reconstructed text and
+            half-open position ranges within that text. None for no match.
 
         Raises:
-            ValueError: the file name belongs to several documents
+            ValueError: ambiguous name or mixed file revisions
             IndexRecoveryRequired: the index is blocked or its journal lease ended
         """
         with self._index_lock.read():
@@ -1055,23 +1056,40 @@ Trả lời bằng ID các tài liệu hữu ích, cách nhau bởi dấu phẩy
         sources = sorted({str(chunk.metadata.get("source") or "") for chunk in chunks})
         if len(sources) > 1:
             raise ValueError(f"{document!r} names {len(sources)} documents, give one source: {sources}")
+        revisions = {source_digest(chunk.metadata) for chunk in chunks}
+        if len(revisions) != 1:
+            raise ValueError("Multiple indexed revisions for this source. Reindex a single revision before reading.")
 
-        # Children carry their parent passage; parents follow the chunk order.
-        passages, seen = [], set()
-        for chunk in sorted(chunks, key=lambda chunk: chunk.metadata.get("chunk_index", 0)):
-            metadata = chunk.metadata
-            parent_id = metadata.get("parent_id")
-            if parent_id in seen:
-                continue
-            if parent_id and metadata.get("parent_text"):
-                seen.add(parent_id)
-                passages.append((metadata.get("parent_start_index"), metadata["parent_text"]))
-            else:
-                passages.append((None if parent_id else metadata.get("start_index"), chunk.page_content))
+        # Offsets restart at each page/record. Keep repeated text across
+        # boundaries, including legacy indexes with identical parent IDs.
+        chunks.sort(key=lambda chunk: chunk.metadata.get("chunk_index", 0))
+        parts, positions = [], []
+        cursor = 0
+        for position, group in groupby(chunks, key=lambda c: source_position(c.metadata)):
+            passages, seen = [], set()
+            for chunk in group:
+                metadata = chunk.metadata
+                parent_id = metadata.get("parent_id")
+                if parent_id and metadata.get("parent_text"):
+                    if parent_id in seen:
+                        continue
+                    seen.add(parent_id)
+                    passages.append((metadata.get("parent_start_index"), metadata["parent_text"]))
+                else:
+                    passages.append((None if parent_id else metadata.get("start_index"), chunk.page_content))
+            part = _join_passages(passages, self.text_splitter.chunk_overlap)
+            if parts:
+                cursor += 2  # The blank line between records belongs to neither.
+            if position and part:
+                positions.append({"start": cursor, "end": cursor + len(part), "position": dict(position)})
+            parts.append(part)
+            cursor += len(part)
         return {
             "source": chunks[0].metadata.get("source"),
             "file_name": chunks[0].metadata.get("file_name"),
-            "text": _join_passages(passages, self.text_splitter.chunk_overlap),
+            "source_sha256": revisions.pop(),
+            "positions": positions,
+            "text": "\n\n".join(parts),
         }
 
     def _write_cards(self, all_docs: List[Document], reuse: bool = True) -> List[Document]:
@@ -1258,10 +1276,11 @@ Trả lời bằng ID các tài liệu hữu ích, cách nhau bởi dấu phẩy
     def _parent_id(parent: Document) -> str:
         """Stable id of a parent chunk: its source, position and text."""
         metadata = parent.metadata or {}
-        key = "|".join(
-            str(metadata.get(name, ""))
-            for name in ("source", "source_sha256", "page", "start_index")
-        )
+        position = source_position(metadata)
+        key = "|".join((
+            str(metadata.get("source", "")), str(metadata.get("source_sha256", "")),
+            str(position or metadata.get("page", "")), str(metadata.get("start_index", "")),
+        ))
         return hashlib.sha1(f"{key}|{parent.page_content}".encode("utf-8"), usedforsecurity=False).hexdigest()[:20]
 
     @staticmethod
@@ -1274,9 +1293,10 @@ Trả lời bằng ID các tài liệu hữu ích, cách nhau bởi dấu phẩy
             if not parent_id or not parent_text:
                 parents.append(doc)
                 continue
-            if parent_id in seen:
+            key = (parent_id, source_position(metadata))
+            if key in seen:
                 continue
-            seen.add(parent_id)
+            seen.add(key)
             kept = {name: value for name, value in metadata.items() if name != "parent_text"}
             parents.append(Document(page_content=parent_text, metadata=kept))
         return parents
@@ -1760,7 +1780,10 @@ Trả lời bằng ID các tài liệu hữu ích, cách nhau bởi dấu phẩy
     def _extra_candidates(self, query: str, filter: Optional[Dict[str, Any]]):
         """(kind, cap, candidates) for cards, community reports and graph entities."""
         groups = []
-        if getattr(self, "_cards", None) and self.max_context_cards > 0:
+        # Older cards may still carry the first row or page's metadata.
+        # A whole-document summary cannot answer a record-specific filter.
+        positional = filter and any(name in filter for name in POSITION_FIELDS)
+        if not positional and getattr(self, "_cards", None) and self.max_context_cards > 0:
             groups.append(("card", self.max_context_cards, self._card_store.similarity_search(
                 query, k=max(4, self.max_context_cards + 1), filter=filter)))
         graph = getattr(self, "_graph", None)
@@ -1932,6 +1955,8 @@ Trả lời bằng ID các tài liệu hữu ích, cách nhau bởi dấu phẩy
                     f"{source} (entities and relationships extracted from "
                     f"{', '.join(metadata.get('documents') or [])} / thực thể và quan hệ trích từ tài liệu)"
                 )
+            elif position := source_position(metadata):
+                source += " (" + ", ".join(f"{key}={value}" for key, value in position) + ")"
             context_parts.append(f"[S{i}] Source: {source}\n{doc.page_content}")
 
         context = "\n\n".join(context_parts)

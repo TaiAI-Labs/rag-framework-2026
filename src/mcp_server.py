@@ -27,6 +27,8 @@ server on it, not both, or point both at a Qdrant server.
 """
 
 import argparse
+import hashlib
+import json
 import logging
 import sys
 import threading
@@ -47,6 +49,7 @@ except ImportError:  # mcp 1.x, e.g. beside packages that pin it
     MCP_V1 = True
 from mcp.types import ToolAnnotations
 
+from src.core.document_loader import source_digest, source_position
 from src.core.index_transaction import IndexRecoveryRequired
 
 logger = logging.getLogger(__name__)
@@ -54,6 +57,7 @@ logger = logging.getLogger(__name__)
 MAX_SEARCH_K = 20
 DEFAULT_PAGE_CHARS = 8000
 MAX_PAGE_CHARS = 50000
+MAX_PAGE_POSITIONS = 128
 # Documents added through the server are named by their path under the ingest root.
 SOURCE_ROOT = "local"
 
@@ -65,7 +69,8 @@ diacritics ("Tấm Cám", not "tam cam"): a query without them finds less.
 (which stories..., motifs, comparisons), search several phrasings, or read every document card \
 with `list_documents(include_cards=true)` and then search inside the documents that fit with \
 filter {"file_name": ...}.
-- `read_document` gives a whole document when passages are not enough.
+- `read_document` gives the indexed text. Pass its version as expected_version with each next_offset.
+- Cite page_number for PDFs, row_number for CSV, or zero-based item_index for JSON when available.
 - Answer only from what the tools returned and name the documents you used; say so when they \
 do not contain the answer."""
 
@@ -87,6 +92,8 @@ class Hit(BaseModel):
     )
     source: Optional[str] = None
     file_name: Optional[str] = None
+    source_sha256: Optional[str] = None
+    position: Dict[str, int] = Field(default_factory=dict, description="Location within the source, when known")
     score: Optional[float] = Field(default=None, description="Reranker score (higher is more relevant)")
     documents: Optional[List[str]] = Field(
         default=None, description="Documents a report or graph context is drawn from",
@@ -115,9 +122,19 @@ class KnowledgeBase(BaseModel):
     community_reports: int
 
 
+class SourceSpan(BaseModel):
+    """[start, end) in the whole reconstructed text, clipped to this response."""
+    start: int
+    end: int
+    position: Dict[str, int]
+
+
 class DocumentPage(BaseModel):
     source: Optional[str] = None
     file_name: Optional[str] = None
+    source_sha256: Optional[str] = None
+    version: str = Field(description="Token binding source, indexed text and positions across pages")
+    positions: List[SourceSpan]
     offset: int
     next_offset: Optional[int] = Field(description="Offset of the next page; null on the last page")
     total_chars: int
@@ -147,11 +164,14 @@ def _hit(index: int, doc) -> Hit:
     metadata = doc.metadata or {}
     score = metadata.get("relevance_score")
     documents = metadata.get("documents")
+    kind = _kind(metadata)
     return Hit(
         source_id=f"S{index}",
-        kind=_kind(metadata),
+        kind=kind,
         source=metadata.get("source"),
         file_name=metadata.get("file_name"),
+        source_sha256=source_digest(metadata) if kind == "passage" else None,
+        position=dict(source_position(metadata)) if kind == "passage" else {},
         score=round(float(score), 4) if score is not None else None,
         documents=[str(name) for name in documents] if isinstance(documents, (list, tuple)) else None,
         text=doc.page_content,
@@ -314,8 +334,11 @@ def create_server(
         )],
         offset: Annotated[int, Field(ge=0, description="Character to start from (next_offset of the previous page)")] = 0,
         max_chars: Annotated[int, Field(ge=100, le=MAX_PAGE_CHARS, description="Page length")] = DEFAULT_PAGE_CHARS,
+        expected_version: Annotated[Optional[str], Field(
+            pattern=r"^[0-9a-f]{64}$", description="Version from the previous page. Rejects changes between calls.",
+        )] = None,
     ) -> DocumentPage:
-        """Read the indexed text of one document, one page at a time."""
+        """Read indexed text. Position ranges use absolute character offsets and exclude the end."""
         try:
             found = pipeline.get().document_text(document)
         except ValueError as e:
@@ -323,10 +346,31 @@ def create_server(
         if found is None:
             raise ToolError(f"No document {document!r}; list_documents shows what is indexed")
         text = found["text"]
-        end = offset + max_chars
+        # Bind the page to its source and position map, including equal text
+        # with different page breaks. No server-side session state is needed.
+        version = hashlib.sha256(json.dumps(
+            found, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+        ).encode("utf-8")).hexdigest()
+        if expected_version is not None and version != expected_version:
+            raise ToolError("Document version changed. Restart reading from offset 0.")
+        end = min(len(text), offset + max_chars)
+        positions = []
+        for span in found.get("positions", ()):
+            if span["start"] >= end:
+                break
+            if span["end"] <= offset:
+                continue
+            if len(positions) == MAX_PAGE_POSITIONS:
+                end = span["start"]
+                break
+            positions.append(SourceSpan(start=max(offset, span["start"]), end=min(end, span["end"]),
+                                        position=span["position"]))
         return DocumentPage(
             source=found["source"],
             file_name=found["file_name"],
+            source_sha256=found.get("source_sha256"),
+            version=version,
+            positions=positions,
             offset=offset,
             next_offset=end if end < len(text) else None,
             total_chars=len(text),
