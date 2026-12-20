@@ -12,6 +12,16 @@ For offline snapshot and state checkpoints, see [Disaster Recovery Engine](disas
 
 ### Restart after an interrupted rollback
 
+Before replay, the journal checks each collection mentioned in a point record once.
+Listing collections, dropping an absent collection and replaying undo records open
+the Qdrant client without creating a collection or calling the embedding model.
+The shared client lease covers the checks and all subsequent undo operations.
+If a target is missing or its existence cannot be confirmed, recovery stops before
+modifying points or manifests and retains the journal. Restore the complete
+affected collection from a consistent backup before restarting the owner. Undo
+records only cover IDs involved in the transaction. They cannot restore unrelated
+data or identify a different collection that was given the same name.
+
 Stop serving the affected index and preserve the journal, storage and original error. Restore connectivity and verify that outstanding requests have settled before starting one owner on the same journal and collection topology. A timeout alone cannot tell you whether a remote write took effect. Startup replays all batches in reverse order. An interrupted replay retains all batches, including those for which the server may have applied a delete before losing its acknowledgement.
 
 Calling `close_transaction_journal()` ends that pipeline's lease. Discard the pipeline after shutdown. A released journal cannot begin work, replay or clear a replacement owner's transaction. If startup fails, the pipeline closes the Qdrant client it created, preserving the original exception. A caller-supplied store remains the caller's responsibility.

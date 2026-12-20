@@ -351,13 +351,23 @@ class VectorStoreManager:
                         exc.add_note(f"Qdrant cleanup failed: {type(cleanup).__name__}")
             raise
 
+    def _client_without_collection(self):
+        """Open only the shared client under an operation or exclusive lease."""
+        access = self._client_access
+        with access.gate:
+            if access.client is None:
+                # Going through owner.store would also create the owner's
+                # collection, even when only a sibling needs recovery.
+                access.client = (self._client_owner or self)._qdrant_client()
+            return access.client
+
     @contextmanager
-    def borrow_qdrant_client(self):
-        """Keep the shared client open through a multi-request journal operation."""
+    def borrow_qdrant_client(self, *, create_collection=True):
+        """Lease the client, optionally without initializing a vector store."""
         if self._client_access is None:
             raise ValueError("A Qdrant store is required")
         with self._client_access.operation():
-            yield self.store.client
+            yield self.store.client if create_collection else self._client_without_collection()
 
     def _native_filter(self, filter: Optional[Dict[str, Any]]):
         """Translate a metadata dict into the backend's filter type."""
@@ -677,7 +687,7 @@ class VectorStoreManager:
         index files of the persist directory (empty for other backends).
         """
         if self.config.provider == "qdrant":
-            client = self._client_access.client or (self._client_owner or self).store.client
+            client = self._client_without_collection()
             return sorted(collection.name for collection in client.get_collections().collections)
         if self.config.provider == "faiss" and self.config.persist_directory:
             directory = Path(self.config.persist_directory)
@@ -710,7 +720,7 @@ class VectorStoreManager:
         if self.config.provider == "qdrant":
             access = self._client_access
             with access.exclusive():
-                client = access.client or (self._client_owner or self).store.client
+                client = self._client_without_collection()
                 local = self._embedded_qdrant(client)
                 exists = client.collection_exists(name)
                 # A lost acknowledgement can mean the collection is already gone.

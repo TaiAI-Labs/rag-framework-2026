@@ -11,7 +11,7 @@ import json
 import os
 import sqlite3
 import tempfile
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 from src.core.qdrant_access import require_completed
@@ -158,7 +158,7 @@ class IndexJournal:
 
             store = self.stores[record["store"]]
             name = store.config.collection_name
-            with store.borrow_qdrant_client() as client:
+            with store.borrow_qdrant_client(create_collection=False) as client:
                 old = record["old"]
                 if old:
                     result = client.upsert(name, points=[models.PointStruct(**point) for point in old], wait=True)
@@ -201,10 +201,30 @@ class IndexJournal:
         self._clear()
         self.active = False
 
+    def _check_replay_collections(self, db, leases):
+        """Check every affected collection before changing any points or files."""
+        checked = set()
+        for (data,) in db.execute("SELECT data FROM undo"):
+            record = json.loads(data)
+            if record["kind"] == "file":
+                continue
+            if record["kind"] != "points" or record.get("store") not in self.stores:
+                raise IndexRecoveryRequired("Unknown index journal target")
+            name = record["store"]
+            if name in checked:
+                continue
+            # The journal only contains changed IDs. Recreating a missing
+            # collection from these records would silently lose all other IDs.
+            store = self.stores[name]
+            client = leases.enter_context(store.borrow_qdrant_client(create_collection=False))
+            if client.collection_exists(name) is not True:
+                raise IndexRecoveryRequired(f"Cannot replay journal for missing collection {name!r}")
+            checked.add(name)
+
     def recover(self):
         self.blocked = True
         self.active = False
-        with self._db() as db:
+        with ExitStack() as leases, self._db() as db:
             tx = db.execute("SELECT identity FROM tx").fetchall()
             if not tx:
                 if db.execute("SELECT COUNT(*) FROM undo").fetchone()[0]:
@@ -213,6 +233,7 @@ class IndexJournal:
                 return False
             if tx != [(self.identity,)]:
                 raise IndexRecoveryRequired("Journal collection topology does not match")
+            self._check_replay_collections(db, leases)
             # Read in reverse order, one batch at a time. Keep ALL undo records
             # until successful completion so retry after another crash is safe.
             for (data,) in db.execute("SELECT data FROM undo ORDER BY seq DESC"):
