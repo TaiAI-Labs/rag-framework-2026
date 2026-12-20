@@ -429,9 +429,20 @@ class VectorStoreManager:
                     params = params.get(store.vector_name)
                 if params is None or params.size != dimension:
                     raise ValueError("Vector dimension does not match the Qdrant collection")
-            if self._journal is not None:
-                self._journal.before_points(self, ids=point_ids)
-            self._upsert_qdrant_vectors(documents, point_ids, vectors)
+            if self._journal is None:
+                self._upsert_qdrant_vectors(documents, point_ids, vectors)
+            else:
+                # IDs are distinct across the entire call. Capture one window
+                # before its first write, so a failure cannot leave undo work
+                # for every subsequent window in a large import.
+                size = self._journal.POINT_BATCH_SIZE
+                for start in range(0, len(documents), size):
+                    window = slice(start, start + size)
+                    batch_ids = point_ids[window]
+                    self._journal.before_points(self, ids=batch_ids)
+                    self._upsert_qdrant_vectors(
+                        documents[window], batch_ids, vectors[window] if vectors is not None else None,
+                    )
             return ids or point_ids
         return self.store.add_documents(documents, ids=ids)
 

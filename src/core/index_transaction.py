@@ -31,6 +31,8 @@ def _sync_directory(path):
 
 
 class IndexJournal:
+    POINT_BATCH_SIZE = 128
+
     def __init__(self, path, stores):
         self.path = Path(path).resolve()
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -127,15 +129,15 @@ class IndexJournal:
     def _capture_points(self, client, name, ids, selector):
         if ids is not None:
             ids = list(dict.fromkeys(ids))
-            for start in range(0, len(ids), 128):
-                batch = ids[start:start + 128]
+            for start in range(0, len(ids), self.POINT_BATCH_SIZE):
+                batch = ids[start:start + self.POINT_BATCH_SIZE]
                 old = client.retrieve(name, ids=batch, with_payload=True, with_vectors=True)
                 self._record_points(name, batch, old)
         else:
             offset = None
             while True:
                 old, offset = client.scroll(name, scroll_filter=selector, offset=offset,
-                                            limit=128, with_payload=True, with_vectors=True)
+                                            limit=self.POINT_BATCH_SIZE, with_payload=True, with_vectors=True)
                 if old:
                     self._record_points(name, [point.id for point in old], old)
                 if offset is None:

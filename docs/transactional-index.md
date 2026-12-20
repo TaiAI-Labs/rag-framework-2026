@@ -10,6 +10,17 @@ Qdrant cosine normalization can introduce float32 rounding on reopen/upsert. Tes
 
 For offline snapshot and state checkpoints, see [Disaster Recovery Engine](disaster-recovery.md). The journal itself is not a backup.
 
+### Interrupted bulk upserts
+
+The manager validates ID uniqueness across the entire input. It captures and
+commits one window of up to 128 IDs before issuing its two writes of up to 64
+points each. A failed write stops the import before later windows are captured.
+Rollback still includes the whole current window, even if the second write
+never started. Delete-by-ID and filter operations still capture their full
+selection before the single delete request. The SQLite record format and
+reverse replay order are unchanged. Startup also replays journals written by
+the previous version, including all IDs it captured in advance.
+
 ### Restart after an interrupted rollback
 
 Before replay, the journal checks each collection mentioned in a point record once.

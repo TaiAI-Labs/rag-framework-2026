@@ -301,7 +301,9 @@ def test_ingest_timeout_in_second_batch_reverts_partial_writes_across_restart(
             assert client.count(options["collection_name"], exact=True).count == (
                 1 + sum(attempted if applied else attempted[:1])
             )
-            assert counts(tmp_path) == (1, 3)
+            # Both 64-point writes have the same durable 128-ID before-image.
+            # The remaining 132 unattempted IDs are outside this window.
+            assert counts(tmp_path) == (1, 1)
             raise timeout
 
         with monkeypatch.context() as change:
