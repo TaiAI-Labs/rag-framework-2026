@@ -366,6 +366,11 @@ Mỗi phản hồi có tối đa 128 khoảng vị trí nên có thể ngắn h�
 `next_offset` là `null`, đã đến cuối. Nếu phiên bản thay đổi, đọc lại từ đầu để
 tránh ghép văn bản từ hai lần cập nhật khác nhau.
 
+Hai thư mục có cùng tên tệp và cùng nội dung vẫn là hai nguồn độc lập. Dùng
+`source` đầy đủ từ `list_documents` khi tên tệp trùng nhau. Hệ thống giữ mã cũ
+khi nhập lại đúng nguồn và phiên bản còn trong chỉ mục. Nếu đã mất một bản do
+trùng mã ở phiên bản cũ, cần nhập lại bản đó từ tệp gốc.
+
 Lần khởi động đầu mất khoảng 10 giây (import torch); model nạp ở nền nên lời gọi đầu tiên
 có thể chờ thêm. Qdrant nhúng (`PERSIST_DIRECTORY`, không có `QDRANT_URL`) chỉ mở được
 từ một process: chạy API hoặc MCP server trên cùng thư mục, không chạy cả hai, hoặc cho cả hai

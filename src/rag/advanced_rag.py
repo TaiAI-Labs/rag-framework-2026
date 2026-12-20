@@ -1210,18 +1210,20 @@ Trả lời bằng ID các tài liệu hữu ích, cách nhau bởi dấu phẩy
         # Use child chunks for retrieval if any were created,
         # otherwise fall back to the parent chunks themselves
         retrieval_chunks = child_chunks if child_chunks else chunks
-        MarkdownFolderIndexer().assign_stable_chunk_ids(retrieval_chunks)
+        old_by_id = {chunk.metadata.get("chunk_id"): chunk for chunk in self._chunks}
+        new_ids = set(MarkdownFolderIndexer().assign_stable_chunk_ids(
+            retrieval_chunks, existing_by_id=old_by_id,
+        ))
+        if len(new_ids) != len(retrieval_chunks):
+            raise ValueError("Duplicate chunk ID across sources")
 
         # Stage fresh chunk IDs before deleting the previous version. If embedding
         # or upsert fails, the old index remains available. This is not a
         # distributed transaction: failure during cleanup/graph/card writes still
         # requires operator recovery.
-        new_ids = {chunk.metadata["chunk_id"] for chunk in retrieval_chunks}
-        old_ids = {chunk.metadata.get("chunk_id") for chunk in self._chunks}
         if drops and any(not chunk.metadata.get("chunk_id") for chunk in self._chunks
                          if any(metadata_matches(chunk.metadata, f) for f, _ in drops)):
             raise RuntimeError("Legacy chunks lack stable IDs; migrate before replacement")
-        old_by_id = {chunk.metadata.get("chunk_id"): chunk for chunk in self._chunks}
         vectors = None
         if self.use_late_chunking:
             vectors = self._late_chunk_vectors(all_docs, retrieval_chunks, child_pages or parent_pages)
@@ -1233,7 +1235,7 @@ Trả lời bằng ID các tài liệu hữu ích, cách nhau bởi dấu phẩy
         changed_vectors = [] if vectors is not None else None
         for idx, chunk in enumerate(retrieval_chunks):
             cid = chunk.metadata["chunk_id"]
-            if cid not in old_ids:
+            if cid not in old_by_id:
                 fresh.append(chunk)
                 if fresh_vectors is not None:
                     fresh_vectors.append(vectors[idx])

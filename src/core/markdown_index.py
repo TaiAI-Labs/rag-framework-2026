@@ -11,7 +11,7 @@ import os
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Mapping, Optional
 
 from langchain_core.documents import Document
 
@@ -185,9 +185,13 @@ class MarkdownFolderIndexer:
             if os.path.exists(name):
                 os.unlink(name)
 
-    def assign_stable_chunk_ids(self, chunks: List[Document]) -> List[str]:
-        """Attach deterministic document_id and chunk_id metadata to chunks."""
-        per_source_index: Dict[str, int] = {}
+    def assign_stable_chunk_ids(
+        self, chunks: List[Document], *, existing_by_id: Optional[Mapping[str, Document]] = None
+    ) -> List[str]:
+        """Scope both identity and ordinal to the same source as replacement."""
+        existing = existing_by_id or {}
+        per_source_index = {}
+        document_keys = {}
         chunk_ids = []
 
         for chunk in chunks:
@@ -199,16 +203,31 @@ class MarkdownFolderIndexer:
                 or "unknown"
             )
             source_key = str(source_key)
-            chunk_index = per_source_index.get(source_key, 0)
-            per_source_index[source_key] = chunk_index + 1
+            root = metadata.get("source_root")
+            scope = (root, source_key)
+            chunk_index = per_source_index.get(scope, 0)
+            per_source_index[scope] = chunk_index + 1
 
             source_hash = str(metadata.get("source_sha256") or "")
-            document_id = self._hash_text(f"{source_key}:{source_hash}")
             content_hash = self._hash_text(chunk.page_content)
             start_index = metadata.get("start_index", "")
-            chunk_id = self._hash_text(
-                f"{source_key}:{source_hash}:{start_index}:{chunk_index}:{content_hash}"
-            )
+            suffix = f":{start_index}:{chunk_index}:{content_hash}"
+            key = f"{source_key}:{source_hash}"
+            if root is not None:
+                version = (scope, source_hash)
+                if version not in document_keys:
+                    # Replay an existing v1 document in place only when its
+                    # original first chunk belongs to this very same root.
+                    old = existing.get(self._hash_text(key + suffix))
+                    if old is None or old.metadata.get("source_root") != root:
+                        key = json.dumps([root, source_key, source_hash], separators=(",", ":"))
+                    document_keys[version] = key
+                key = document_keys[version]
+            document_id = self._hash_text(key)
+            chunk_id = self._hash_text(key + suffix)
+            previous = existing.get(chunk_id)
+            if previous is not None and previous.metadata.get("source_root") != root:
+                raise ValueError("Chunk ID belongs to another source root")
 
             metadata["document_id"] = document_id
             metadata["chunk_id"] = chunk_id
