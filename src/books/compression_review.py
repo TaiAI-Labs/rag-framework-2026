@@ -144,7 +144,7 @@ def compare_reviewed_compression(chapters, work, reviews, scorer, count_units,
     selection, no fallback or silent truncation. Failures return no report.
     """
     bundle = prepare_compression_review(chapters, work)
-    important, other, unresolved = validate_reviews(bundle, reviews)
+    labels = validate_reviews(bundle, reviews)
     engine = SemanticSelectionComparison(scorer, count_units, pair_budget=pair_budget,
                                          token_budget=token_budget, timeout_ms=timeout_ms)
     windows, blocked, planned_pairs = _plan(bundle, pair_budget)
@@ -188,6 +188,12 @@ def compare_reviewed_compression(chapters, work, reviews, scorer, count_units,
                 selected[mode].add(key)
     if engine.pairs != planned_pairs:
         raise RuntimeError("Incomplete reviewed scoring coverage")
+    return _compression_metrics(bundle, reviews, windows, blocked, selected, engine.pairs, engine.tokens, labels)
+
+
+def _compression_metrics(bundle, reviews, windows, blocked, selected, pairs, tokens, labels):
+    """Compute the same quantities for live comparison and saved-selection replay."""
+    important, other, unresolved = labels
 
     def metrics(keys):
         hits, misses = len(keys & important), len(keys & other)
@@ -205,8 +211,8 @@ def compare_reviewed_compression(chapters, work, reviews, scorer, count_units,
     return {"schema": "book-compression-review-metrics-v1",
             "bundle_digest": bundle["digest"],
             "review_digest": _digest({"bundle_digest": bundle["digest"], "reviews": reviews}),
-            "work_id": work["work_id"], "window_count": len(windows),
-            "scored_pairs": engine.pairs, "input_tokens": engine.tokens,
+            "work_id": bundle["source"]["work"]["work_id"], "window_count": len(windows),
+            "scored_pairs": pairs, "input_tokens": tokens,
             "selection_capacity": _selection_capacity(windows, important),
             "agreed_important": len(important), "agreed_other": len(other),
             "unresolved": len(unresolved), "quarantined_ids": sorted(blocked),

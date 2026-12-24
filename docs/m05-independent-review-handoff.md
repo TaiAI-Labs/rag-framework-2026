@@ -88,12 +88,24 @@ Keep the report private. It omits labels, work names and source text. Retain its
 For a shared review, the coordinator can run the two comparisons together and avoid per-work exports. Use the same reader order and a new destination.
 
 ```sh
-python -m scripts.book_real_suite compare-shared --input source.json --bundle bundle.json --plan compression-plan.json --review-a a.json --review-b b.json --model-dir /private/models/4fbe71308d6800b0dc717b8c148c8d399deb909d --out comparison.json
+python -m scripts.book_real_suite compare-shared --input source.json --bundle bundle.json --plan compression-plan.json --review-a a.json --review-b b.json --source-check source-check.json --review-check preflight.json --model-dir /private/models/4fbe71308d6800b0dc717b8c148c8d399deb909d --out comparison.json
 ```
 
 This command checks the exact bundle, plan, reader submissions and input budgets across all works before scoring. It applies the original V1 and V2.2 rubric and evaluates the four frozen compression methods. The local CPU scorer receives safe title and sentence pairs. It loads once and shares each scoring call across the semantic methods. The command checks source and review digests, selections, pair counts and token charges. A failed check or interrupted model call produces no partial comparison file. A completed report may contain a failed quality gate.
 
-Compare `source_check.audit_digest` and `review_check.audit_digest` with the earlier reports made using the same snapshot. `hierarchy` contains the original per-work scores and quality gate. `compression` lists the method scores for each work in frozen order. No output establishes independent provenance or production readiness. Keep private inputs and results out of GitHub Actions.
+Pass both preflight files to compare their complete contents with the recomputed checks before either selector runs. Use the tokenizer-backed `check-source` result from the same snapshot. If a file differs, preserve the evidence and investigate. The original command without either preflight file still runs, but cannot detect drift from an earlier set of reviews.
+
+### Recount a saved comparison
+
+Keep the original source, bundle, plan, reader files, both checks and comparison together in private storage. Use the same local model directory. Only the tokenizer is opened after the asset inventory is verified.
+
+```sh
+python -m scripts.book_real_suite audit-shared --input source.json --bundle bundle.json --plan compression-plan.json --review-a a.json --review-b b.json --source-check source-check.json --review-check preflight.json --comparison comparison.json --model-dir /private/models/4fbe71308d6800b0dc717b8c148c8d399deb909d --out audit.json
+```
+
+The audit reruns the deterministic hierarchy and lexical baseline. For each saved selection it checks the original sentence IDs, quarantine, distinct text, window caps, partition boundaries where applicable and token limits. It recalculates counts, precision, recall and F1 from the submitted labels and rejects inconsistent reports. A successful recount can reproduce a failed quality gate.
+
+The private summary reports how many works each method scored below the lexical baseline on important hits and how many could not reach the hierarchy floors even with ideal ranking. It omits titles, IDs of sentences and works, and reviewer declarations. Its digest can still link records. The audit cannot establish how a model ranked the sentences, who submitted labels, when the inputs were frozen, or whether the owner authorized the sources. Keep all files out of GitHub Actions. No automatic acceptance or change to the original compression criteria follows.
 
 
 ### Check both submissions before scoring

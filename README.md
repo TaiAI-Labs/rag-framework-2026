@@ -399,8 +399,11 @@ Xem [hướng dẫn M05b](docs/m05-independent-review-handoff.md) để chuẩn 
 được phép sử dụng, cố định phiên bản và tạo phiếu đọc riêng. Trước khi giao phiếu,
 dùng `python -m scripts.book_real_suite check-source --help` để kiểm tra giới hạn
 đầu vào. Nếu đã chốt cả hai phép đánh giá trước khi đọc, `compare-shared` dùng
-chung hai phiếu để chấm tóm tắt theo chương và so sánh bốn cách chọn câu. Báo
-cáo giữ nguyên các ngưỡng nghiệm thu. Lưu sách, phiếu và kết quả ngoài Git.
+chung hai phiếu để chấm tóm tắt theo chương và so sánh bốn cách chọn câu.
+Truyền thêm `--source-check` và `--review-check` để phát hiện thay đổi trước khi
+chấm. Sau đó, `audit-shared` đối chiếu câu đã chọn và tính lại điểm mà không
+chạy mô hình xếp hạng. Báo cáo giữ nguyên các ngưỡng nghiệm thu.
+Lưu sách, phiếu và kết quả ngoài Git.
 
 ### 4. Chạy Bằng Docker Compose (Production)
 

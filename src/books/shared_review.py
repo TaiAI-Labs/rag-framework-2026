@@ -57,6 +57,11 @@ def preflight_shared_source(entries, plan, *, model_dir=None):
     pairs but include the hierarchy's complete UTF-8 source. No output text,
     predictions, reviewer declarations or private work names enter the report.
     """
+    report, _ = _check_source(entries, plan, model_dir)
+    return report
+
+
+def _check_source(entries, plan, model_dir):
     validate_compression_plan(entries, plan)
     suite = prepare_real_book_suite(entries)
     works, pending = [], []
@@ -73,6 +78,7 @@ def preflight_shared_source(entries, plan, *, model_dir=None):
         pending.append(windows)
 
     # Validate every work before even opening the local snapshot.
+    tokenizer = None
     if model_dir is not None:
         _, _, tokenizer = load_book_tokenizer(model_dir)
         for row, windows in zip(works, pending, strict=True):
@@ -85,21 +91,25 @@ def preflight_shared_source(entries, plan, *, model_dir=None):
               "works": works, "predictions_run": False, "source_rights_verified": False,
               "real_book_provenance_verified": False, "reviewer_independence_verified": False,
               "semantic_verified": False, "production_approved": False}
-    return {**result, "audit_digest": _digest(result)}
+    return {**result, "audit_digest": _digest(result)}, tokenizer
 
 
-def compare_shared_reviews(entries, first, second, plan, *, model_dir, calibration_rows):
-    """Run both frozen protocols once and publish only a complete local report.
+def _require_match(saved, current, label):
+    if saved != current or _digest(saved) != _digest(current):
+        raise ValueError(f"{label} differs from frozen inputs")
 
-    Every label and all input budgets are checked before the first selector.
-    A low agreement rate stays visible in the unchanged hierarchy rubric.
-    The scorer sees only calibration data and the safe title/sentence pairs.
-    """
+
+def _prepare_comparison(entries, first, second, plan, model_dir, checks):
     if model_dir is None:
         raise ValueError("A pinned local model is required")
     envelope, records = _validated_handoff(entries, first, second, plan)
     review = _review_summary(entries, envelope, records, plan)
-    source = preflight_shared_source(entries, plan, model_dir=model_dir)
+    if checks is not None:
+        saved_source, saved_review = checks
+        _require_match(saved_review, review, "Review preflight")
+    source, tokenizer = _check_source(entries, plan, model_dir)
+    if checks is not None:
+        _require_match(saved_source, source, "Source preflight")
     hierarchy = evaluate_real_book_suite(entries, envelope)
     if (hierarchy["suite_digest"] != source["suite_digest"]
             or hierarchy["review_digest"] != review["review_digest"]
@@ -111,6 +121,17 @@ def compare_shared_reviews(entries, first, second, plan, *, model_dir, calibrati
                 or row["v22"]["true_positive"] > capacity["important_hit_upper_bound"]):
             raise ValueError("Hierarchy selection violates the frozen partitions")
 
+    return records, source, review, hierarchy, tokenizer
+
+
+def compare_shared_reviews(entries, first, second, plan, *, model_dir, calibration_rows, checks=None):
+    """Score once after validating both submissions, budgets and any saved checks.
+
+    A low agreement rate stays visible in the unchanged hierarchy rubric.
+    The scorer sees only calibration data and the safe title/sentence pairs.
+    """
+    records, source, review, hierarchy, _ = _prepare_comparison(
+        entries, first, second, plan, model_dir, checks)
     scorer = BookSemanticScorer(model_dir, calibration_rows)
 
     def count(text):
@@ -133,6 +154,10 @@ def compare_shared_reviews(entries, first, second, plan, *, model_dir, calibrati
                 or any(m["selected"] != check["selected_cap"] for m in measured["methods"].values())):
             raise ValueError("Compression comparison differs from frozen inputs")
         compression.append(measured)
+    return _comparison_report(source, review, hierarchy, compression)
+
+
+def _comparison_report(source, review, hierarchy, compression):
     result = {"schema": "shared-review-comparison-v1",
               "source_check": source, "review_check": review, "hierarchy": hierarchy,
               "compression": compression, "source_rights_verified": False,
