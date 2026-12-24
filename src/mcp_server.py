@@ -21,9 +21,8 @@ Run over stdio, as Claude Code starts it (from the repository folder):
 Over HTTP:
     py -m src.mcp_server --transport streamable-http --port 8001
 
-Needs the ``mcp`` extra. Embedded Qdrant (PERSIST_DIRECTORY without
-QDRANT_URL) is locked by the process that opens it: run the API or this
-server on it, not both, or point both at a Qdrant server.
+Needs the ``mcp`` extra. Stop the API before serving the same index,
+including with a Qdrant server. Both owners must use the same journal.
 """
 
 import argparse
@@ -403,8 +402,13 @@ def create_server(
             min_length=1, description='Which documents, e.g. {"file_name": "tam_cam.md"}; a list value matches any item',
         )],
     ) -> DeleteResult:
-        """Remove every document the metadata filter matches, with its card and graph data."""
-        removed = pipeline.get().delete_documents(filter)
+        """Remove complete files, pages, rows or JSON items. Invalidate summaries of affected files."""
+        from src.rag.advanced_rag import IncompleteRecordDeletion
+
+        try:
+            removed = pipeline.get().delete_documents(filter)
+        except IncompleteRecordDeletion as exc:
+            raise ToolError(str(exc)) from exc
         if not removed:
             raise ToolError(f"No document matches {filter}")
         return DeleteResult(removed_chunks=removed)

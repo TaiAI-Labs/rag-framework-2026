@@ -12,6 +12,28 @@ Qdrant cosine normalization can introduce float32 rounding on reopen/upsert. Tes
 
 For offline snapshot and state checkpoints, see [Disaster Recovery Engine](disaster-recovery.md). The journal itself is not a backup.
 
+### Replacing files and deleting records
+
+`AdvancedRAG.add_files` checks every file before replacing any of them. A blank
+text file, an empty JSON list, a header-only CSV or a PDF with no extractable
+text fails the batch. A nonblank page or record that disappears during
+splitting also stops the replacement. The previous revision stays searchable.
+
+Markdown refresh stops on a missing or unreadable directory, an incomplete
+load or a changed file digest. It checks the revisions in the index as well as
+the manifest. An accessible folder with files removed still requests removal
+of those Markdown files. Use the same root and manifest after a restart.
+
+Deletion matches passages first. A filter matching only a card leaves the
+index unchanged. Select a whole file or complete source positions, for example
+`{"source": "upload/accounts.csv", "row_number": 2}`. A filter that splits
+one indexed file position is refused because another passage may carry the
+same text. The API returns HTTP 400 for this case. Deleting a position
+invalidates the affected file's card and graph profiles and updates community
+reports. The remaining positions retain their original numbers. To regenerate
+the file's summaries, index a revised source file. Deleting indexed records
+does not edit the original file.
+
 ### Interrupted bulk upserts
 
 The manager validates ID uniqueness across the entire input. It captures and

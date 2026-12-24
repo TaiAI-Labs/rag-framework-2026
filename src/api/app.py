@@ -60,6 +60,7 @@ from pydantic import BaseModel, Field
 from src import __version__
 from src.core.llm import LLMManager
 from src.rag import NaiveRAG, AdvancedRAG
+from src.rag.advanced_rag import IncompleteRecordDeletion
 from src.api.jobs import IngestJobs, QueueFull
 from src.api.body_limit import BodyLimitMiddleware
 from src.rag.conversation import ChatRAG, ChatSessions
@@ -1458,6 +1459,8 @@ def create_app(
             raise HTTPException(status_code=501, detail="This pipeline cannot delete documents")
         try:
             removed = rag.delete_documents(request.filter)
+        except IncompleteRecordDeletion as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
         except Exception as e:
             logger.error("Delete documents failed (%s)", type(e).__name__)
             raise HTTPException(status_code=500, detail=error_detail(e))

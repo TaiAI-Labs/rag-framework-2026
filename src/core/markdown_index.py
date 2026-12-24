@@ -8,6 +8,7 @@ Utilities for tracking Markdown knowledge folders by content hash.
 import hashlib
 import json
 import os
+import stat
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -90,23 +91,42 @@ class MarkdownFolderIndexer:
         fingerprints: Dict[str, Dict[str, Any]] = {}
         excluded_dirs = {".git", ".venv", "__pycache__", ".pytest_cache"}
 
-        for file_path in sorted(directory.rglob("*")):
-            if not file_path.is_file():
-                continue
-            if file_path.suffix.lower() not in self.extensions:
-                continue
-            if any(part in excluded_dirs for part in file_path.parts):
-                continue
+        # Path.rglob can suppress directory errors. An incomplete scan is
+        # never evidence that all files below the missing path were removed.
+        def fail(error):
+            raise error
 
-            rel_path = file_path.relative_to(directory).as_posix()
-            stat = file_path.stat()
-            fingerprints[rel_path] = {
-                "sha256": self._sha256_file(file_path),
-                "size": stat.st_size,
-                "mtime_ns": stat.st_mtime_ns,
-            }
+        for parent, dirs, files in os.walk(directory, onerror=fail):
+            dirs[:] = [name for name in dirs if name not in excluded_dirs]
+            for name in files:
+                file_path = Path(parent) / name
+                if file_path.suffix.lower() not in self.extensions:
+                    continue
+                info = file_path.stat()
+                if not stat.S_ISREG(info.st_mode):
+                    continue
+                rel_path = file_path.relative_to(directory).as_posix()
+                fingerprints[rel_path] = {
+                    "sha256": self._sha256_file(file_path),
+                    "size": info.st_size,
+                    "mtime_ns": info.st_mtime_ns,
+                }
+        return dict(sorted(fingerprints.items()))
 
-        return fingerprints
+    @staticmethod
+    def validate_loaded(docs, manifest, names):
+        """Only publish a refresh whose loaded Markdown matches its scan."""
+        seen = set()
+        for doc in docs:
+            name = doc.metadata["relative_source"]
+            if not doc.page_content.strip():
+                raise ValueError(f"File has no indexable text: {name}")
+            if (name in seen or name not in manifest
+                    or doc.metadata.get("source_sha256") != manifest[name]["sha256"]):
+                raise ValueError("Markdown source changed during refresh")
+            seen.add(name)
+        if seen != set(names):
+            raise ValueError("Incomplete Markdown refresh")
 
     def compare(
         self,

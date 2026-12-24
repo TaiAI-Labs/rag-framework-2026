@@ -361,6 +361,13 @@ Mỗi khoảng `[start, end)` tính theo ký tự trong toàn bộ văn bản đ
 trong tệp gốc do việc tách đoạn và chuẩn hóa khoảng trắng. Nếu có, `source_sha256`
 cho biết mã băm tệp lúc lập chỉ mục.
 
+Khi cập nhật nhiều tệp qua API hoặc MCP, chỉ cần một tệp không có văn bản để
+lập chỉ mục thì cả lô sẽ dừng và bản trước được giữ lại. Để xóa một dòng CSV,
+dùng bộ lọc như `{"source": "upload/so.csv", "row_number": 2}`. Các dòng còn
+lại giữ nguyên số thứ tự. Thẻ tóm tắt và đồ thị của tệp đó sẽ được gỡ để tránh
+trả về nội dung đã xóa. Hãy nạp lại tệp đã chỉnh sửa để tạo lại thẻ và đồ thị.
+Xem [cách thay tệp và xóa theo vị trí](docs/transactional-index.md#replacing-files-and-deleting-records).
+
 Đọc tiếp bằng `offset=next_offset` và `expected_version=version` từ phản hồi trước.
 Mỗi phản hồi có tối đa 128 khoảng vị trí nên có thể ngắn hơn `max_chars`. Khi
 `next_offset` là `null`, đã đến cuối. Nếu phiên bản thay đổi, đọc lại từ đầu để

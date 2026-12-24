@@ -67,10 +67,21 @@ from src.rag.document_cards import (
     card_id,
     card_prompt,
     content_hash,
+    document_key,
     group_by_document,
 )
 
 logger = logging.getLogger(__name__)
+
+
+class IncompleteRecordDeletion(ValueError):
+    """Removing only part of a record would leave overlapping text in the index."""
+
+
+def _chunk_document_key(metadata):
+    # Older file indexes have the source but no separate card / graph key.
+    return str(metadata.get("document_key") or metadata.get("source") or metadata.get("file_name") or "")
+
 
 # Answer given without calling the LLM when no relevant context was found.
 NO_CONTEXT_ANSWER = (
@@ -801,6 +812,8 @@ Trả lời bằng ID các tài liệu hữu ích, cách nhau bởi dấu phẩy
                 "file_name": name,
             }
             docs = self.document_loader.load(Path(path), metadata=identity)
+            if not any(doc.page_content.strip() for doc in docs):
+                raise ValueError(f"File has no indexable text: {name}")
             for doc in docs:
                 doc.metadata.pop("absolute_source", None)  # a temporary path
             loaded[name] = docs
@@ -838,35 +851,31 @@ Trả lời bằng ID các tài liệu hữu ích, cách nhau bởi dấu phẩy
             )
 
             with self._index_lock.read():
-                indexed = {
-                    (chunk.metadata or {}).get("relative_source")
-                    for chunk in self._chunks
-                    if (chunk.metadata or {}).get("source_root") == root
-                }
-            missing = [name for name in result.unchanged if name not in indexed]
-            if not force and not result.changed and not missing:
+                indexed = {}
+                for chunk in self._chunks:
+                    meta = chunk.metadata
+                    name = meta.get("relative_source")
+                    if meta.get("source_root") == root and name and Path(name).suffix.lower() in indexer.extensions:
+                        indexed.setdefault(name, set()).add(source_digest(meta))
+            # A restored index and a copied, lost or newer manifest need
+            # not describe the same revision. Reconcile both with the scan.
+            changed = set(result.added + result.updated)
+            changed.update(name for name in result.unchanged
+                           if indexed.get(name) != {current_manifest[name]["sha256"]})
+            removed = set(indexed) - current_manifest.keys()
+            if not force and not result.changed and not changed and not removed:
                 return result.to_dict()
 
-            rebuild = force or not indexed
-            if rebuild:
-                docs = self.document_loader.load_markdown_directory(
-                    directory,
-                    metadata=metadata,
-                    strict=True,
-                )
-            else:
-                docs = self._load_folder_files(
-                    directory, result.added + result.updated + missing, metadata, True
-                )
+            names = sorted(current_manifest if force else changed)
+            docs = self._load_folder_files(directory, names, metadata)
+            indexer.validate_loaded(docs, current_manifest, names)
 
-            # What leaves the index before the loaded files go in: (filter, keep_card).
-            if rebuild:
-                drops = [({"source_root": root}, False)]
-            else:
-                drops = [
-                    ({"source_root": root, "relative_source": name}, name in result.updated)
-                    for name in result.updated + result.removed
-                ]
+            # Limit removals to Markdown belonging to this root. Force also
+            # regenerates derivatives for files that have not changed.
+            drops = []
+            for group, reuse in ((removed, False), (indexed.keys() & set(names), not force)):
+                if group:
+                    drops.append(({"source_root": root, "relative_source": group}, reuse))
             leaving = [filter for filter, keep_card in drops if not keep_card]
 
             # Loading and LLM calls stay outside the write lock: queries keep running
@@ -895,26 +904,25 @@ Trả lời bằng ID các tài liệu hữu ích, cách nhau bởi dấu phẩy
         directory: Path,
         names: List[str],
         metadata: Optional[Dict[str, Any]],
-        strict: bool,
     ) -> List[Document]:
         """Load some files of a folder with the metadata load_directory would give them."""
         docs = []
         for name in names:
-            try:
-                loaded = self.document_loader.load(directory / name, metadata=metadata)
-            except Exception as e:
-                if strict:
-                    raise
-                logger.warning(f"Failed to load {directory / name}: {e}")
-                continue
+            loaded = self.document_loader.load(directory / name, metadata=metadata)
             for doc in loaded:
                 doc.metadata["source_root"] = str(directory)
                 doc.metadata["relative_source"] = name
             docs.extend(loaded)
         return docs
 
+    def _partition_chunks(self, filter):
+        kept, matched = [], []
+        for chunk in self._chunks:
+            (matched if metadata_matches(chunk.metadata, filter) else kept).append(chunk)
+        return kept, matched
+
     def _drop_matching(self, filter: Dict[str, Any], keep_card: bool = False,
-                       preserve_ids: Optional[set] = None) -> int:
+                       preserve_ids: Optional[set] = None, *, selection=None) -> int:
         """Remove the documents a metadata filter matches from memory and the stores.
 
         ``keep_card`` keeps their document cards (and knowledge graph), for
@@ -927,14 +935,11 @@ Trả lời bằng ID các tài liệu hữu ích, cách nhau bởi dấu phẩy
         def keep(doc: Document) -> bool:
             return not metadata_matches(doc.metadata or {}, filter)
 
-        kept = [chunk for chunk in self._chunks if keep(chunk)]
-        removed = len(self._chunks) - len(kept)
+        kept, matched = selection if selection is not None else self._partition_chunks(filter)
         # Documents restored after a restart only carry their identity: a filter
         # on anything else is matched through their chunks.
-        gone = (
-            {(chunk.metadata or {}).get("source") for chunk in self._chunks if not keep(chunk)}
-            - {(chunk.metadata or {}).get("source") for chunk in kept}
-        )
+        gone = {chunk.metadata.get("source") for chunk in matched}
+        gone.difference_update(chunk.metadata.get("source") for chunk in kept)
         kept_documents = [
             doc for doc in self._documents
             if keep(doc) and (doc.metadata or {}).get("source") not in gone
@@ -942,8 +947,8 @@ Trả lời bằng ID các tài liệu hữu ích, cách nhau bởi dấu phẩy
         if preserve_ids is None:
             self.vector_store.delete(filter=filter)
         else:
-            obsolete = [chunk.metadata["chunk_id"] for chunk in self._chunks
-                        if not keep(chunk) and chunk.metadata["chunk_id"] not in preserve_ids]
+            obsolete = [chunk.metadata["chunk_id"] for chunk in matched
+                        if chunk.metadata["chunk_id"] not in preserve_ids]
             if obsolete:
                 self.vector_store.delete(ids=obsolete)
         self.vector_store.persist()
@@ -956,7 +961,21 @@ Trả lời bằng ID các tài liệu hữu ích, cách nhau bởi dấu phẩy
                 self._card_store.persist()
             if self._graph is not None:
                 self._graph.drop(keep, filter)
-        return removed
+        return len(matched)
+
+    def _invalidate_derivatives(self, affected_keys):
+        """A page/row filter cannot match its whole-document card and graph."""
+        if self._card_store is not None:
+            ids = [cid for cid, card in self._cards.items()
+                   if card.metadata.get("document_key") in affected_keys]
+            if ids:
+                self._card_store.delete(ids=ids)
+                self._card_store.persist()
+                for cid in ids:
+                    del self._cards[cid]
+        if self._graph is not None and affected_keys:
+            self._graph.drop(lambda doc: document_key(doc.metadata) not in affected_keys,
+                             {"document_key": sorted(affected_keys)})
 
     def _apply_graph(self, update: Optional[GraphUpdate] = None) -> None:
         """Bring the knowledge graph up to date after documents were added or dropped."""
@@ -985,12 +1004,38 @@ Trả lời bằng ID các tài liệu hữu ích, cách nhau bởi dấu phẩy
             raise ValueError("delete_documents needs a metadata filter")
         with self._ingest_lock:
             self._assert_index_available()
+            # All index writers take the ingest lock. Resolve the same
+            # selection before asking for any new community reports.
+            kept, matched = self._partition_chunks(filter)
+            if not matched:
+                return 0
+            affected = {_chunk_document_key(c.metadata) for c in matched} - {""}
+
+            # A sibling holds parent_text and adjacent passages may overlap.
+            # Never expand a narrow delete into removal of an entire file.
+            positions = {}
+            for chunk in matched:
+                meta = chunk.metadata
+                if source_digest(meta):
+                    positions.setdefault(meta.get("document_id"), set()).add(source_position(meta))
+            if positions:
+                for chunk in kept:
+                    records = positions.get(chunk.metadata.get("document_id"))
+                    if records and source_position(chunk.metadata) in records:
+                        raise IncompleteRecordDeletion("Select complete files, pages, rows or JSON items for deletion")
             # Reports of the communities that remain are written before the lock.
             graph = None
             if self._graph is not None:
-                graph = self._graph.prepare([], dropped=lambda metadata: metadata_matches(metadata, filter))
+                graph = self._graph.prepare([], dropped=lambda metadata: document_key(metadata) in affected)
             with self._index_lock.write(), self._index_transaction():
-                removed = self._drop_matching(filter)
+                # Retain the native whole-source operation and its journal
+                # scroll. Use stable IDs for record and compound predicates.
+                whole_source = set(filter) == {"source"} and isinstance(filter["source"], str)
+                by_id = not whole_source and all(c.metadata.get("chunk_id") for c in matched)
+                preserve = set() if by_id else None
+                removed = self._drop_matching(filter, keep_card=True, preserve_ids=preserve,
+                                              selection=(kept, matched))
+                self._invalidate_derivatives(affected)
                 self._apply_graph(graph)
                 self._refresh_retriever()
         return removed
@@ -1014,7 +1059,7 @@ Trả lời bằng ID các tài liệu hữu ích, cách nhau bởi dấu phẩy
             documents: Dict[str, Dict[str, Any]] = {}
             for chunk in self._chunks:
                 metadata = chunk.metadata or {}
-                key = str(metadata.get("source") or metadata.get("document_id") or "")
+                key = str(metadata.get("document_key") or metadata.get("source") or metadata.get("document_id") or "")
                 entry = documents.setdefault(key, {
                     **{name: metadata.get(name)
                        for name in ("source", "file_name", "source_root", "relative_source")},
@@ -1215,7 +1260,22 @@ Trả lời bằng ID các tài liệu hữu ích, cách nhau bởi dấu phẩy
         # Use child chunks for retrieval if any were created,
         # otherwise fall back to the parent chunks themselves
         retrieval_chunks = child_chunks if child_chunks else chunks
+        if drops or any("relative_source" in doc.metadata for doc in all_docs):
+            # Check each input separately. A successful split of another
+            # file in the batch cannot justify deleting this file's old IDs.
+            def location(doc):
+                meta = doc.metadata
+                return meta.get("source_root"), meta.get("relative_source"), source_position(meta)
+
+            indexed = {location(chunk) for chunk in retrieval_chunks if chunk.page_content.strip()}
+            if any(doc.page_content.strip() and location(doc) not in indexed for doc in all_docs):
+                raise ValueError("A replacement source position produced no indexable text")
         old_by_id = {chunk.metadata.get("chunk_id"): chunk for chunk in self._chunks}
+        if self._card_store is not None or self._graph is not None:
+            # Stable chunk assignment replaces document_id. Remember the
+            # pre-split key used by cards and graph profiles, including raw texts.
+            for chunk in retrieval_chunks:
+                chunk.metadata["document_key"] = document_key(chunk.metadata)
         new_ids = set(MarkdownFolderIndexer().assign_stable_chunk_ids(
             retrieval_chunks, existing_by_id=old_by_id,
         ))

@@ -355,8 +355,11 @@ class DocumentLoader:
 
     def _load_markdown(self, file_path: Path, metadata: Dict[str, Any]) -> List[Document]:
         """Load Markdown document."""
-        with open(file_path, "r", encoding=self.encoding) as f:
-            content = f.read()
+        # Bind the parsed text to the same bytes the indexer fingerprinted.
+        raw = file_path.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != metadata["source_sha256"]:
+            raise ValueError("Markdown source changed during loading")
+        content = raw.decode(self.encoding).replace("\r\n", "\n").replace("\r", "\n")
 
         # Extract title from first heading
         lines = content.split("\n")

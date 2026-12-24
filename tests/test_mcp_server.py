@@ -292,6 +292,21 @@ def test_add_and_delete_documents_within_the_ingest_root(served, tmp_path):
     assert "No document matches" in error_text(again)
 
 
+def test_partial_record_delete_is_refused_without_changing_the_mcp_page(served):
+    _, rag, _ = served
+    server = create_server(rag, allow_write=True)
+    name = "so_dua.md"
+    chunks = [c for c in rag._chunks if c.metadata["file_name"] == name]
+    assert len(chunks) > 1
+    before, result, after = run(server, [
+        ("read_document", {"document": name}),
+        ("delete_documents", {"filter": {"chunk_id": chunks[0].metadata["chunk_id"]}}),
+        ("read_document", {"document": name}),
+    ])
+    assert "complete files" in error_text(result)
+    assert before["structuredContent"]["version"] == after["structuredContent"]["version"]
+
+
 def test_the_pipeline_is_built_once_on_first_use(monkeypatch, tmp_path):
     rag, _ = make_rag(monkeypatch, tmp_path)
     rag.add_documents(write_corpus(tmp_path / "docs"))

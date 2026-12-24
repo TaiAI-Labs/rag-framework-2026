@@ -195,6 +195,7 @@ Question: {question}"""
             metadata=metadata,
             strict=strict,
         )
+        indexer.validate_loaded(docs, current_manifest, current_manifest)
         chunks = self.text_splitter.split_documents(docs)
         indexer.assign_stable_chunk_ids(chunks)
 
