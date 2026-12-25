@@ -19,6 +19,15 @@ text file, an empty JSON list, a header-only CSV or a PDF with no extractable
 text fails the batch. A nonblank page or record that disappears during
 splitting also stops the replacement. The previous revision stays searchable.
 
+The loader reads each file once into memory. PDF, DOCX, HTML, Markdown, CSV,
+JSON and text parsers consume the same bytes used for the source SHA-256.
+An expected digest in metadata must match. A change to file identity, length
+or modification time detected during parsing aborts the load. Keep input files
+stable while publishing a batch. Reading separate files does not take a
+filesystem snapshot of the directory. Allow space for one raw file alongside
+its parsed content. Catalog extraction parses the stored bytes directly and
+retains its existing DOCX expansion and extracted text limits.
+
 Markdown refresh stops on a missing or unreadable directory, an incomplete
 load or a changed file digest. It checks the revisions in the index as well as
 the manifest. An accessible folder with files removed still requests removal

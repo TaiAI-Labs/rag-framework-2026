@@ -2,8 +2,8 @@
 
 Parsers run locally on trusted documents, not in a security sandbox.
 """
-from pathlib import Path, PurePosixPath
-import tempfile
+from io import BytesIO
+from pathlib import PurePosixPath
 import unicodedata
 import zipfile
 
@@ -33,16 +33,13 @@ def extract_catalog_documents(key, content):
         # Preserve previous text/Markdown extraction semantics.
         docs = [Document(page_content=content.decode("utf-8-sig"), metadata={})]
     else:
-        with tempfile.TemporaryDirectory(prefix="knowledge-extract-") as tmp:
-            path = Path(tmp) / ("input" + suffix)
-            path.write_bytes(content)
-            if suffix == ".docx":
-                with zipfile.ZipFile(path) as archive:
-                    entries = archive.infolist()
-                    if (len(entries) > MAX_SECTIONS
-                            or sum(entry.file_size for entry in entries) > MAX_DOCX_UNCOMPRESSED):
-                        raise ValueError("DOCX expansion limit exceeded")
-            docs = DocumentLoader(encoding="utf-8-sig").load(path)
+        if suffix == ".docx":
+            with zipfile.ZipFile(BytesIO(content)) as archive:
+                entries = archive.infolist()
+                if (len(entries) > MAX_SECTIONS
+                        or sum(entry.file_size for entry in entries) > MAX_DOCX_UNCOMPRESSED):
+                    raise ValueError("DOCX expansion limit exceeded")
+        docs = DocumentLoader(encoding="utf-8-sig").load_bytes(content, "input" + suffix)
     result = []
     total = 0
     for doc in docs:
