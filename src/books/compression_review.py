@@ -78,6 +78,14 @@ def _plan(bundle, pair_budget):
             total += len(safe_ids)
             if total > pair_budget:
                 raise ValueError("Compression review pair budget exceeded before scoring")
+            # Every eligible occurrence can be selected. Check it separately
+            # so repeated source text remains valid across distinct IDs.
+            for i in safe_ids:
+                literal = render_selected_claims(payload, [i])
+                try:
+                    validate_quarantined_completion(request, literal, excluded, reject_placeholder=True)
+                except ValueError as exc:
+                    raise ValueError(f"Invalid literal excerpt at {rows[i-1]['id']}") from exc
             spans = tuple(Excerpt(c["key"], c["sha256"], s["start"], s["end"], s["text"])
                           for s in rows)
             windows.append((c, rows, request, payload, safe_ids, spans))

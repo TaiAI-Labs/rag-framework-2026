@@ -5,6 +5,7 @@ from src.books.compression_review import (
     prepare_compression_review, validate_reviews,
 )
 from src.books.constrained_selection import render_selected_claims
+from src.books.quarantine_validation import validate_quarantined_completion
 from src.books.shared_review import _comparison_report, _output_count, _prepare_comparison, _require_match
 from src.core.book_intelligence import _outline, words
 
@@ -24,7 +25,8 @@ def _selections(row, methods):
 
 
 def _check_window(window, selections, tokenizer):
-    chapter, rows, _, payload, safe, spans = window
+    chapter, rows, request, payload, safe, spans = window
+    excluded = set(range(1, len(rows) + 1)) - set(safe)
     first = {}
     for i in safe:
         first.setdefault(spans[i-1].text.strip(), i)
@@ -42,7 +44,9 @@ def _check_window(window, selections, tokenizer):
         if mode == "semantic_partition" and any(
                 i not in unique[p*n//cap:(p+1)*n//cap] for p, i in enumerate(ids)):
             raise ValueError("Saved selection violates a source partition")
-        if not 1 <= _output_count(tokenizer, render_selected_claims(payload, ids)) <= OUTPUT_CAP:
+        raw = render_selected_claims(payload, ids)
+        validate_quarantined_completion(request, raw, excluded, reject_placeholder=True)
+        if not 1 <= _output_count(tokenizer, raw) <= OUTPUT_CAP:
             raise ValueError("Saved selection exceeds output budget")
 
 

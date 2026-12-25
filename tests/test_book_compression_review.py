@@ -83,6 +83,19 @@ def test_multiwindow_full_source_accounting():
     assert all(r["selected"] == 6 for r in result["methods"].values())
 
 
+def test_invalid_last_window_fails_before_first_model_call():
+    chapters = [BookChapter("a", "Sách", "Câu thử. " * 16 + "Nội dung tóm tắt.")]
+    labels = reviews(chapters)
+
+    def unexpected(*args):
+        pytest.fail("The first window must not be scored")
+
+    with pytest.raises(ValueError, match=r"literal excerpt at C1\.S17"):
+        preflight_compression_reviews(chapters, WORK, labels)
+    with pytest.raises(ValueError, match=r"literal excerpt at C1\.S17"):
+        compare_reviewed_compression(chapters, WORK, labels, unexpected, counter)
+
+
 def test_prepare_cli_no_plaintext_stdout_and_no_overwrite(tmp_path, capsys, monkeypatch):
     monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
     path = tmp_path / "source.json"
