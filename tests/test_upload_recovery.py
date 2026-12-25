@@ -172,11 +172,43 @@ def test_failed_recovery_preserves_order_within_each_knowledge_base(tmp_path, st
     assert all(j["status"] == "succeeded" for j in jobs.list())
 
 
+@pytest.mark.parametrize("damage", ["missing", "null", "string", "nested", "destination"])
+def test_damaged_inventory_is_inspectable_without_exposing_unverified_names(durable, damage):
+    start, state = durable
+    files = {"private.txt": b"accepted"}
+    with start() as client:
+        assert upload(client, files).status_code == 200
+    job, = json.loads(state.read_bytes())
+    folder = staged(state, job, files)
+    if damage == "destination":
+        job["kb"] = "sales"
+    elif damage == "missing":
+        del job["files"]
+    else:
+        job["files"] = {"null": None, "string": "private.txt", "nested": [["private.txt"]]}[damage]
+    state.write_text(json.dumps([job]), encoding="utf-8")
+    with start() as client:
+        client.app.state.ingest_jobs.shutdown()
+        assert client.get("/ready").status_code == 503
+        listing = client.get("/ingest")
+        detail = client.get("/ingest/" + job["job_id"])
+        assert listing.status_code == detail.status_code == 200
+        assert listing.json() == [detail.json()]
+        assert detail.json()["status"] == "failed" and detail.json()["files"] == []
+        assert "private.txt" not in listing.text
+    saved, = json.loads(state.read_bytes())
+    for key in ("files", "kb", "payload_manifest"):
+        assert (key in saved) == (key in job) and saved.get(key) == job.get(key)
+    assert (folder / "private.txt").read_bytes() == files["private.txt"]
+
+
 def test_queue_snapshots_do_not_expose_or_modify_the_manifest(tmp_path):
     state = tmp_path / "jobs.json"
     jobs = IngestJobs(state_path=str(state))
     digest = sha256(b"data").hexdigest()
     try:
+        with pytest.raises(ValueError, match="manifest"):
+            jobs.submit(lambda: 0, ["a.txt"], payload_dir="rag-ingest-v2-missing")
         for invalid in ({}, {"b.txt": digest}, {"a.txt": True}, {"a.txt": "x" * 64}):
             with pytest.raises(ValueError, match="manifest"):
                 jobs.submit(lambda: 0, ["a.txt"], payload_dir="staged", payload_sha256=invalid)

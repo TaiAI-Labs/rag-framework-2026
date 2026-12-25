@@ -61,7 +61,7 @@ from src import __version__
 from src.core.llm import LLMManager
 from src.rag import NaiveRAG, AdvancedRAG
 from src.rag.advanced_rag import IncompleteRecordDeletion
-from src.api.jobs import IngestJobs, QueueFull, valid_upload_digests
+from src.api.jobs import IngestJobs, QueueFull, UPLOAD_PREFIX, upload_inventory
 from src.api.body_limit import BodyLimitMiddleware
 from src.rag.conversation import ChatRAG, ChatSessions
 from src.rag.knowledge_bases import DEFAULT_KB, KnowledgeBases
@@ -741,10 +741,6 @@ def create_app(
         spool_root = Path(job_state_path).resolve().parent / "ingest-spool"
         spool_root.mkdir(mode=0o700, parents=True, exist_ok=True)
 
-    # Versioned directory names distinguish a damaged new record from a
-    # legacy upload that never had a digest manifest.
-    spool_prefix = "rag-ingest-v2-"
-
     def recover_upload(job):
         name = job["payload_dir"]
         if not spool_root or not name.startswith("rag-ingest-") or Path(name).name != name:
@@ -752,17 +748,9 @@ def create_app(
         directory = spool_root / name
         if directory.is_symlink() or not directory.is_dir():
             raise ValueError("Recovery directory unavailable")
-        names = job["files"]
-        if (not isinstance(names, list) or not names or len(names) != len(set(names))
-                or set(names) != {p.name for p in directory.iterdir()}):
+        names, digests = upload_inventory(job)
+        if set(names) != {p.name for p in directory.iterdir()}:
             raise ValueError("Recovery file inventory differs from the job")
-        digests = None
-        if name.startswith(spool_prefix) or "payload_manifest" in job:
-            manifest = job.get("payload_manifest")
-            if (not isinstance(manifest, dict) or set(manifest) != {"kb", "sha256"}
-                    or manifest["kb"] != job["kb"] or not valid_upload_digests(names, manifest["sha256"])):
-                raise ValueError("Invalid upload manifest")
-            digests = manifest["sha256"]
         paths = {}
         for filename in names:
             if _safe_upload_name(filename) != filename:
@@ -1526,7 +1514,7 @@ def create_app(
                 detail=f"Unsupported file type: {', '.join(unsupported)}",
             )
 
-        upload_dir = Path(tempfile.mkdtemp(prefix=spool_prefix, dir=spool_root))
+        upload_dir = Path(tempfile.mkdtemp(prefix=UPLOAD_PREFIX, dir=spool_root))
         try:
             paths = {}
             digests = {}

@@ -29,17 +29,32 @@ from src.rag.knowledge_bases import DEFAULT_KB, valid_name
 logger = logging.getLogger(__name__)
 
 FINISHED = ("succeeded", "failed")
+# Losing the manifest must never turn a new staged upload into a legacy one.
+UPLOAD_PREFIX = "rag-ingest-v2-"
 
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def valid_upload_digests(files, digests) -> bool:
-    return (isinstance(files, list) and bool(files) and all(isinstance(n, str) and n for n in files)
-            and isinstance(digests, dict) and len(set(files)) == len(files)
-            and set(digests) == set(files)
-            and all(isinstance(v, str) and re.fullmatch("[0-9a-f]{64}", v) for v in digests.values()))
+def upload_inventory(job) -> Tuple[List[str], Optional[Dict[str, str]]]:
+    """Validate saved names and digests. Legacy uploads have no digest inventory."""
+    names = job.get("files")
+    if (not isinstance(names, list) or not names or not all(isinstance(n, str) and n for n in names)
+            or len(set(names)) != len(names)):
+        raise ValueError("Invalid upload file inventory")
+    directory = job.get("payload_dir")
+    if "payload_manifest" not in job and not (isinstance(directory, str) and directory.startswith(UPLOAD_PREFIX)):
+        return names, None
+    manifest = job.get("payload_manifest")
+    if (not directory or not isinstance(manifest, dict) or set(manifest) != {"kb", "sha256"}
+            or manifest["kb"] != job["kb"]):
+        raise ValueError("Invalid upload manifest")
+    digests = manifest["sha256"]
+    if (not isinstance(digests, dict) or set(digests) != set(names)
+            or not all(isinstance(v, str) and re.fullmatch("[0-9a-f]{64}", v) for v in digests.values())):
+        raise ValueError("Upload manifest does not match the job")
+    return names, digests
 
 
 class QueueFull(RuntimeError):
@@ -171,9 +186,11 @@ class IngestJobs:
             "recovering": False,
         }
         if payload_sha256 is not None:
-            if not payload_dir or not valid_upload_digests(files, payload_sha256):
-                raise ValueError("Upload manifest does not match the job")
-            job["payload_manifest"] = {"kb": kb, "sha256": dict(payload_sha256)}
+            if not isinstance(payload_sha256, dict):
+                raise ValueError("Invalid upload manifest")
+            job["payload_manifest"] = {"kb": kb, "sha256": payload_sha256.copy()}
+        if payload_dir or payload_sha256 is not None:
+            upload_inventory(job)
         with self._lock:
             pending = sum(j["status"] not in FINISHED or not j.get("finished_at")
                           for j in self._jobs.values())
@@ -196,7 +213,13 @@ class IngestJobs:
         """Keep the private replay manifest in the durable record only."""
         snapshot = dict(job)
         snapshot.pop("payload_manifest", None)
-        snapshot["files"] = list(job["files"])
+        try:
+            names, _ = upload_inventory(job)
+        except ValueError:
+            # A damaged job must remain inspectable without publishing filenames
+            # under a potentially incorrect knowledge base or rewriting evidence.
+            names = []
+        snapshot["files"] = list(names)
         return snapshot
 
     def _run(self, job_id: str, work: Callable[[], int], cleanup: Optional[Callable[[], None]]) -> Dict[str, Any]:

@@ -64,6 +64,11 @@ Other knowledge bases can finish replay. Readiness and data requests remain
 blocked while any recovery is unresolved. Duplicate job IDs or shared
 payload directories prevent startup before cleanup.
 
+The two job status endpoints remain available during recovery. If a job's
+saved filename list or upload manifest is inconsistent, the response shows
+an empty file list. The stored inventory and staged files remain available
+for diagnosis. Do not infer that the upload was empty from this response.
+
 1. Inspect `GET /ingest` if the service is running. Stop the owner and
    preserve a private copy of the state, spool, journal and store.
 2. Compare the affected job, original files and destination to a trusted
