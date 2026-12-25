@@ -43,6 +43,40 @@ reports. The remaining positions retain their original numbers. To regenerate
 the file's summaries, index a revised source file. Deleting indexed records
 does not edit the original file.
 
+### Recovering queued uploads
+
+Advanced API uploads record the destination, file names and SHA-256 of the
+accepted bytes in the private job state when `INGEST_JOB_STATE_PATH` is set.
+The loader checks each digest before parsing the same bytes. The manifest is
+omitted from job responses. Protect the state file and its adjacent
+`ingest-spool` directory together. The checks detect accidental drift.
+Someone able to replace both files and state can also change the digests.
+
+On startup, a `rag-ingest-v2-` directory requires a matching manifest and
+an exact inventory. Jobs written before this change retain their old replay
+behavior and cannot establish the original byte digest. Older jobs without
+a destination still belong to the default knowledge base.
+
+An ordinary failed upload needs resubmission. An interrupted upload that
+fails during replay keeps its payload. Newer replays for the same knowledge
+base wait for repair, so an older revision cannot overwrite them later.
+Other knowledge bases can finish replay. Readiness and data requests remain
+blocked while any recovery is unresolved. Duplicate job IDs or shared
+payload directories prevent startup before cleanup.
+
+1. Inspect `GET /ingest` if the service is running. Stop the owner and
+   preserve a private copy of the state, spool, journal and store.
+2. Compare the affected job, original files and destination to a trusted
+   copy. Restore the accepted bytes and corresponding state. If those are
+   unavailable, restore a consistent backup before reimporting changes.
+   Never change a digest to match an unverified file.
+3. Restart one owner. Check `/ready`, the replayed jobs and the latest
+   revision in each affected knowledge base. Successful replay removes
+   its staged files.
+
+Run `python -m pytest -q tests/test_upload_recovery.py tests/test_knowledge_bases.py`
+for the isolated restart cases.
+
 ### Interrupted bulk upserts
 
 The manager validates ID uniqueness across the entire input. It captures and

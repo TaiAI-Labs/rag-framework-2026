@@ -278,6 +278,13 @@ curl "http://localhost:8000/ingest/<job_id>"                           # queued 
 curl -X POST "http://localhost:8000/ingest?wait=true" -F "files=@tam_cam.pdf"  # chờ index xong
 ```
 
+Khi dùng Advanced RAG, hệ thống đối chiếu tên và SHA-256 của từng tệp với
+nội dung đã nhận trước khi thay phiên bản. Nếu đặt `INGEST_JOB_STATE_PATH`,
+hệ thống lưu thêm thông tin này cùng tên kho để kiểm tra khi khởi động lại.
+Nếu quá trình khôi phục gặp lỗi, `/ready` trả về HTTP 503. Xem trạng thái
+qua `GET /ingest`, giữ nguyên thư mục `ingest-spool` và làm theo
+[hướng dẫn khôi phục](docs/transactional-index.md#recovering-queued-uploads).
+
 **Liệt kê và xoá tài liệu**: `GET /documents` trả về từng tài liệu đã index (nguồn, tên
 file, số chunk, đã có thẻ hay chưa). `DELETE /documents` xoá các tài liệu khớp filter
 metadata, cùng thẻ tài liệu và phần knowledge graph của chúng (404 nếu không tài liệu

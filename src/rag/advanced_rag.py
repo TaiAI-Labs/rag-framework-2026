@@ -785,6 +785,8 @@ Trả lời bằng ID các tài liệu hữu ích, cách nhau bởi dấu phẩy
         files: Dict[str, Union[str, Path]],
         source_root: str = "upload",
         metadata: Optional[Dict[str, Any]] = None,
+        *,
+        expected_sha256: Optional[Dict[str, str]] = None,
     ) -> int:
         """
         Index files under stable names; a name indexed again replaces its old chunks.
@@ -798,10 +800,13 @@ Trả lời bằng ID các tài liệu hữu ích, cách nhau bởi dấu phẩy
             files: ``{name: path}``, e.g. ``{"tam_cam.pdf": "/tmp/x/tam_cam.pdf"}``
             source_root: Collection the names belong to
             metadata: Extra metadata for every document
+            expected_sha256: Optional complete mapping of names to accepted file digests
 
         Returns:
             Number of chunks indexed
         """
+        if expected_sha256 is not None and set(expected_sha256) != set(files):
+            raise ValueError("Expected a source digest for every file")
         loaded = {}
         for name, path in files.items():
             identity = {
@@ -811,6 +816,11 @@ Trả lời bằng ID các tài liệu hữu ích, cách nhau bởi dấu phẩy
                 "relative_source": name,
                 "file_name": name,
             }
+            if expected_sha256 is not None:
+                digest = expected_sha256[name]
+                if "source_sha256" in identity and identity["source_sha256"] != digest:
+                    raise ValueError("Conflicting file digests")
+                identity["source_sha256"] = digest
             docs = self.document_loader.load(Path(path), metadata=identity)
             if not any(doc.page_content.strip() for doc in docs):
                 raise ValueError(f"File has no indexable text: {name}")

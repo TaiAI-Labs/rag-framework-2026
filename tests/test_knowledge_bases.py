@@ -1,6 +1,7 @@
 """Several knowledge bases: one collection each, shared models, access per API key (no models)."""
 
 import importlib.util
+import hashlib
 import json
 import secrets
 import sys
@@ -287,10 +288,15 @@ def test_production_journals_and_replay_are_scoped_to_the_original_kb(monkeypatc
         job = jobs[index]
         if index == 1:
             del job["kb"]
+            # Pre-KB jobs predate both the versioned spool and the manifest.
+            del job["payload_manifest"]
+            job["payload_dir"] = "rag-ingest-legacy"
+        else:
+            job["payload_manifest"]["sha256"] = {filename: hashlib.sha256(POLICY.encode()).hexdigest()}
         job.update(status="running", finished_at=None, files=[filename])
         spool = tmp_path / "ingest-spool" / job["payload_dir"]
         spool.mkdir()
-        (spool / filename).write_text(POLICY, encoding="utf-8")
+        (spool / filename).write_bytes(POLICY.encode())
     state.write_text(json.dumps(jobs), encoding="utf-8")
 
     with open_client() as client:
@@ -342,7 +348,7 @@ def test_cannot_drop_a_kb_with_pending_upload(make_rag, monkeypatch):
     assert upload(client, kb="hr").status_code == 200
     pipeline = client.app.state.knowledge_bases.get("hr")
     release = threading.Event()
-    monkeypatch.setattr(pipeline, "add_files", lambda paths: int(release.wait(timeout=5)))
+    monkeypatch.setattr(pipeline, "add_files", lambda paths, **kwargs: int(release.wait(timeout=5)))
     try:
         response = client.post("/ingest", files={"files": ("x.md", b"x")}, data={"kb": "hr"})
         assert response.status_code == 202

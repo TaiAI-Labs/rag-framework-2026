@@ -61,7 +61,7 @@ from src import __version__
 from src.core.llm import LLMManager
 from src.rag import NaiveRAG, AdvancedRAG
 from src.rag.advanced_rag import IncompleteRecordDeletion
-from src.api.jobs import IngestJobs, QueueFull
+from src.api.jobs import IngestJobs, QueueFull, valid_upload_digests
 from src.api.body_limit import BodyLimitMiddleware
 from src.rag.conversation import ChatRAG, ChatSessions
 from src.rag.knowledge_bases import DEFAULT_KB, KnowledgeBases
@@ -741,6 +741,10 @@ def create_app(
         spool_root = Path(job_state_path).resolve().parent / "ingest-spool"
         spool_root.mkdir(mode=0o700, parents=True, exist_ok=True)
 
+    # Versioned directory names distinguish a damaged new record from a
+    # legacy upload that never had a digest manifest.
+    spool_prefix = "rag-ingest-v2-"
+
     def recover_upload(job):
         name = job["payload_dir"]
         if not spool_root or not name.startswith("rag-ingest-") or Path(name).name != name:
@@ -748,8 +752,19 @@ def create_app(
         directory = spool_root / name
         if directory.is_symlink() or not directory.is_dir():
             raise ValueError("Recovery directory unavailable")
+        names = job["files"]
+        if (not isinstance(names, list) or not names or len(names) != len(set(names))
+                or set(names) != {p.name for p in directory.iterdir()}):
+            raise ValueError("Recovery file inventory differs from the job")
+        digests = None
+        if name.startswith(spool_prefix) or "payload_manifest" in job:
+            manifest = job.get("payload_manifest")
+            if (not isinstance(manifest, dict) or set(manifest) != {"kb", "sha256"}
+                    or manifest["kb"] != job["kb"] or not valid_upload_digests(names, manifest["sha256"])):
+                raise ValueError("Invalid upload manifest")
+            digests = manifest["sha256"]
         paths = {}
-        for filename in job["files"]:
+        for filename in names:
             if _safe_upload_name(filename) != filename:
                 raise ValueError("Invalid recovery filename")
             path = directory / filename
@@ -759,7 +774,7 @@ def create_app(
 
         def replay():
             target = knowledge_bases().get(job["kb"], create=True)
-            return target.add_files(paths)
+            return target.add_files(paths, expected_sha256=digests)
 
         return replay, lambda: shutil.rmtree(directory, ignore_errors=True)
 
@@ -1511,9 +1526,10 @@ def create_app(
                 detail=f"Unsupported file type: {', '.join(unsupported)}",
             )
 
-        upload_dir = Path(tempfile.mkdtemp(prefix="rag-ingest-", dir=spool_root))
+        upload_dir = Path(tempfile.mkdtemp(prefix=spool_prefix, dir=spool_root))
         try:
             paths = {}
+            digests = {}
             total = 0
             for file, name in zip(files, names):
                 content = await _read_upload_limited(file, min(max_upload_size_bytes, max_ingest_bytes - total))
@@ -1521,12 +1537,17 @@ def create_app(
                 if not content:
                     raise HTTPException(status_code=400, detail="Empty ingestion file")
                 path = upload_dir / name
-                with path.open("wb") as handle:
+                try:
+                    handle = path.open("xb")
+                except FileExistsError:
+                    raise HTTPException(status_code=400, detail="Duplicate file names in one upload") from None
+                with handle:
                     handle.write(content)
                     if spool_root:
                         handle.flush()
                         os.fsync(handle.fileno())
                 paths[name] = path
+                digests[name] = hashlib.sha256(content).hexdigest()
         except BaseException:
             shutil.rmtree(upload_dir, ignore_errors=True)
             raise
@@ -1544,12 +1565,13 @@ def create_app(
 
                 def work():
                     if app.state.rag_type == "advanced":
-                        return rag.add_files(paths)
+                        return rag.add_files(paths, expected_sha256=digests)
                     return rag.add_documents([str(path) for path in paths.values()])
 
                 job, future = jobs.submit(
                     work, names, cleanup=lambda: shutil.rmtree(upload_dir, ignore_errors=True),
                     payload_dir=upload_dir.name if spool_root else None,
+                    payload_sha256=digests if spool_root else None,
                     kb=kb or DEFAULT_KB,
                 )
         except QueueFull:

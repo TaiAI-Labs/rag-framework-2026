@@ -90,7 +90,8 @@ def test_ingest_rejects_bad_uploads_and_reports_failed_jobs(api, monkeypatch, tm
 
     seen = []
 
-    def broken(paths):
+    def broken(paths, *, expected_sha256):
+        assert set(expected_sha256) == set(paths)
         seen.extend(paths.values())
         raise RuntimeError("disk full")
 
