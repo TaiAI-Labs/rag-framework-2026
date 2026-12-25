@@ -99,7 +99,7 @@ Pass both preflight files to compare their complete contents with the recomputed
 
 ### Recount a saved comparison
 
-Keep the original source, bundle, plan, reader files, both checks and comparison together in private storage. Use the same local model directory. Only the tokenizer is opened after the asset inventory is verified.
+Keep the original source, bundle, plan, reader files, both checks and comparison together in private storage. Use the same local model directory. By default only the tokenizer is opened after the asset inventory is verified.
 
 ```sh
 python -m scripts.book_real_suite audit-shared --input source.json --bundle bundle.json --plan compression-plan.json --review-a a.json --review-b b.json --source-check source-check.json --review-check preflight.json --comparison comparison.json --model-dir /private/models/4fbe71308d6800b0dc717b8c148c8d399deb909d --out audit.json
@@ -109,6 +109,18 @@ The audit reruns the deterministic hierarchy and lexical baseline. For each save
 
 The private summary reports how many works each method scored below the lexical baseline on important hits and how many could not reach the hierarchy floors even with ideal ranking. It omits titles, IDs of sentences and works, and reviewer declarations. Its digest can still link records. The audit cannot establish how a model ranked the sentences, who submitted labels, when the inputs were frozen, or whether the owner authorized the sources. Keep all files out of GitHub Actions. No automatic acceptance or change to the original compression criteria follows.
 
+
+### Reproduce the selected sentences with the local model
+
+Two selections may have identical counts and scores even if a sentence ID differs. To check the IDs, rerun the audit with `--replay-model` and a new destination.
+
+```sh
+python -m scripts.book_real_suite audit-shared --replay-model --input source.json --bundle bundle.json --plan compression-plan.json --review-a a.json --review-b b.json --source-check source-check.json --review-check preflight.json --comparison comparison.json --model-dir /private/models/4fbe71308d6800b0dc717b8c148c8d399deb909d --out replay.json
+```
+
+After the full recount succeeds, the command loads the pinned CPU scorer once and reruns the same comparison on every eligible pair. It requires the entire compression report to match, including the selected sentence IDs for every method and work. A mismatch or interrupted scoring call leaves no replay report. Preserve the frozen files and investigate any difference.
+
+The private `shared-review-replay-v1` summary adds the model revision, pair and token counts and `selected_ids_match` to the audit information. It contains no scores for individual sentences. The original comparison omits raw model scores and the complete ranking, so agreement only demonstrates that the current run reproduced the saved selections and metrics. The original quality gate and all flags for external verification and production approval remain unchanged.
 
 ### Check both submissions before scoring
 

@@ -1,4 +1,4 @@
-"""Recount a private shared review from frozen files without loading model weights."""
+"""Recount frozen selections locally, with optional replay using the pinned model."""
 from src.books.claim_review_protocol import _digest
 from src.books.compression_review import (
     OUTPUT_CAP, PAIR_BUDGET, SELECTION_CAP, _compression_metrics, _plan,
@@ -6,8 +6,11 @@ from src.books.compression_review import (
 )
 from src.books.constrained_selection import render_selected_claims
 from src.books.quarantine_validation import validate_quarantined_completion
-from src.books.shared_review import _comparison_report, _output_count, _prepare_comparison, _require_match
+from src.books.shared_review import (
+    _comparison_report, _output_count, _prepare_comparison, _require_match, _score_compression,
+)
 from src.core.book_intelligence import _outline, words
+from src.core.book_semantic_scorer import REVISION
 
 
 def _selections(row, methods):
@@ -64,8 +67,13 @@ def _recount(entry, reviews, check, row, methods, tokenizer):
                                 check["tokens"]["input_tokens"], labels)
 
 
-def audit_shared_reviews(entries, first, second, plan, *, model_dir, source_check, review_check, comparison):
-    """Replay deterministic steps and recount recorded selections. No ranking provenance is inferred."""
+def audit_shared_reviews(entries, first, second, plan, *, model_dir, source_check, review_check, comparison,
+                         replay_calibration_rows=None):
+    """Recount first. Only explicit calibration data requests a fresh ranking.
+
+    The saved comparison records selected IDs and omits raw scores and full rankings.
+    Matching selections cannot establish the provenance of the original run.
+    """
     saved = comparison.get("compression") if isinstance(comparison, dict) else None
     if not isinstance(saved, list) or len(saved) != len(entries):
         raise ValueError("Incomplete shared comparison")
@@ -101,4 +109,11 @@ def audit_shared_reviews(entries, first, second, plan, *, model_dir, source_chec
         "real_book_provenance_verified": False, "reviewer_independence_verified": False,
         "semantic_verified": False, "production_approved": False,
     }
+    if replay_calibration_rows is not None:
+        replayed = _score_compression(entries, plan, records, source, model_dir, replay_calibration_rows)
+        _require_match(saved, replayed, "Model replay")
+        result.update(schema="shared-review-replay-v1", semantic_rankings_replayed=True,
+                      selected_ids_match=True, model_revision=REVISION,
+                      scored_pairs=sum(row["scored_pairs"] for row in replayed),
+                      input_tokens=sum(row["input_tokens"] for row in replayed))
     return {**result, "audit_digest": _digest(result)}

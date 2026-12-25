@@ -9,7 +9,9 @@ from scripts.book_real_suite import main
 from src.books.claim_review_protocol import _digest
 from src.books.review_audit import audit_shared_reviews
 from src.books.review_handoff import preflight_shared_reviews, prepare_compression_handoff
+from src.books.semantic_selection import rank_candidates
 from src.books.shared_review import compare_shared_reviews, preflight_shared_source
+from src.core.book_semantic_scorer import REVISION
 from tests.test_book_real_suite import fixture
 from tests.test_book_review_handoff import completed
 from tests.test_book_shared_review import cli_files, scoring, unexpected
@@ -96,6 +98,9 @@ def test_saved_preflights_block_drift_before_any_selector(monkeypatch, fault):
     monkeypatch.setattr("src.books.shared_review.evaluate_real_book_suite", unexpected)
     with pytest.raises(ValueError, match="preflight"):
         compare_shared_reviews(entries, a, b, plan, model_dir="locked", calibration_rows=[], checks=(source, review))
+    with pytest.raises(ValueError, match="preflight"):
+        audit_shared_reviews(entries, a, b, plan, model_dir="locked", source_check=source,
+                             review_check=review, comparison=checks["comparison"], replay_calibration_rows=[])
 
 
 @pytest.mark.parametrize("fault", [
@@ -141,6 +146,8 @@ def test_recount_rejects_inconsistent_reports_even_with_recomputed_digest(monkey
     report["audit_digest"] = _digest({k: v for k, v in report.items() if k != "audit_digest"})
     with pytest.raises(ValueError):
         audit_shared_reviews(*args, **checks)
+    with pytest.raises(ValueError):
+        audit_shared_reviews(*args, **checks, replay_calibration_rows=[])
 
 
 def test_audit_cli_checks_all_files_before_writing_private_output(monkeypatch, tmp_path, capsys):
@@ -182,3 +189,89 @@ def test_audit_cli_checks_all_files_before_writing_private_output(monkeypatch, t
         main(audit)
     capture = capsys.readouterr()
     assert "Chiếc bút" not in capture.out + capture.err
+
+
+def test_explicit_model_replay_reproduces_selections_once_without_changing_the_gate(monkeypatch):
+    with monkeypatch.context() as original:
+        args, checks = frozen(original)
+        recount = audit_shared_reviews(*args, **checks)
+    calls, loads, pairs = scoring(monkeypatch)
+    replay = audit_shared_reviews(*args, **checks, replay_calibration_rows=[])
+    assert loads == ["locked"] and len(calls) == 6
+    assert [pair for window in calls for pair in window] == pairs
+    assert replay["schema"] == "shared-review-replay-v1"
+    assert replay["semantic_rankings_replayed"] and replay["selected_ids_match"]
+    assert replay["model_revision"] == REVISION
+    assert replay["scored_pairs"] == 36 and replay["input_tokens"] == 252
+    assert replay["audit_digest"] == _digest({k: v for k, v in replay.items() if k != "audit_digest"})
+    for key in set(recount) - {"schema", "semantic_rankings_replayed", "audit_digest"}:
+        assert replay[key] == recount[key]
+    assert not any(replay[k] for k in ("production_approved", "semantic_verified", "reviewer_independence_verified",
+                                      "real_book_provenance_verified", "declared_review_quality_gate_passed"))
+    data = json.dumps(replay, ensure_ascii=False)
+    assert all(s not in data for s in ("fixture-", "C1.S", "reviewer_id", "Sách thử", "Chiếc bút"))
+
+
+def test_replay_detects_consistent_selections_from_a_different_ranking(monkeypatch):
+    def reversed_scores(payload, scores, **options):
+        return rank_candidates(payload, scores[::-1], **options)
+
+    with monkeypatch.context() as alternate:
+        alternate.setattr("src.books.semantic_selection.rank_candidates", reversed_scores)
+        args, checks = frozen(alternate)
+        assert not audit_shared_reviews(*args, **checks)["semantic_rankings_replayed"]
+    scoring(monkeypatch)
+    with pytest.raises(ValueError, match="Model replay differs"):
+        audit_shared_reviews(*args, **checks, replay_calibration_rows=[])
+
+
+def test_replay_detects_a_single_changed_id_even_when_every_metric_is_identical(monkeypatch):
+    with monkeypatch.context() as original:
+        args, checks = frozen(original)
+        before = audit_shared_reviews(*args, **checks)
+        comparison = checks["comparison"]
+        ids = comparison["compression"][-1]["methods"]["semantic_global"]["selected_ids"]
+        # Both sentences have the same label. All recorded counts, misses and scores still hold.
+        assert ids[-3] == "C2.S4"
+        ids[-3] = "C2.S3"
+        comparison["audit_digest"] = _digest({k: v for k, v in comparison.items() if k != "audit_digest"})
+        after = audit_shared_reviews(*args, **checks)
+        assert before["compression"] == after["compression"]
+        assert before["comparison_digest"] != after["comparison_digest"]
+    scoring(monkeypatch)
+    with pytest.raises(ValueError, match="Model replay differs"):
+        audit_shared_reviews(*args, **checks, replay_calibration_rows=[])
+
+
+def test_cli_replay_no_partial_output_or_retry_on_timeout(monkeypatch, tmp_path, capsys):
+    _, _, common, _, out = cli_files(tmp_path)
+    with monkeypatch.context() as original:
+        (_, a, b, _), checks = frozen(original)
+    args = ["audit-shared", *common, "--model-dir", "locked", "--replay-model"]
+    for key, record in (("review-a", a), ("review-b", b), ("source-check", checks["source_check"]),
+                        ("review-check", checks["review_check"]), ("comparison", checks["comparison"])):
+        path = tmp_path / (key + ".json")
+        path.write_bytes(encode_private(record))
+        args.extend(["--" + key, str(path)])
+    calls, loads, _ = scoring(monkeypatch, fail_on=6)
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    with pytest.raises(RuntimeError, match="disabled"):
+        main(args)
+    assert not out.exists() and not loads
+    monkeypatch.delenv("GITHUB_ACTIONS")
+    with pytest.raises(TimeoutError):
+        main(args)
+    assert not out.exists() and len(calls) == 6 and len(loads) == 1
+    main(args)
+    assert_private(out)
+    original_bytes = out.read_bytes()
+    replay = json.loads(original_bytes)
+    assert replay["selected_ids_match"] and replay["semantic_rankings_replayed"]
+    assert replay["comparison_digest"] == checks["comparison"]["audit_digest"]
+    assert len(calls) == 12 and len(loads) == 2
+    monkeypatch.setattr("src.books.shared_review.BookSemanticScorer", unexpected)
+    with pytest.raises(FileExistsError):
+        main(args)
+    assert out.read_bytes() == original_bytes
+    captured = capsys.readouterr()
+    assert all(s not in captured.out + captured.err for s in ("fixture-", "C1.S", "Chiếc bút"))

@@ -132,6 +132,12 @@ def compare_shared_reviews(entries, first, second, plan, *, model_dir, calibrati
     """
     records, source, review, hierarchy, _ = _prepare_comparison(
         entries, first, second, plan, model_dir, checks)
+    compression = _score_compression(entries, plan, records, source, model_dir, calibration_rows)
+    return _comparison_report(source, review, hierarchy, compression)
+
+
+def _score_compression(entries, plan, records, source, model_dir, calibration_rows):
+    """Run the same locked scorer and accounting for a comparison or an explicit replay."""
     scorer = BookSemanticScorer(model_dir, calibration_rows)
 
     def count(text):
@@ -154,7 +160,7 @@ def compare_shared_reviews(entries, first, second, plan, *, model_dir, calibrati
                 or any(m["selected"] != check["selected_cap"] for m in measured["methods"].values())):
             raise ValueError("Compression comparison differs from frozen inputs")
         compression.append(measured)
-    return _comparison_report(source, review, hierarchy, compression)
+    return compression
 
 
 def _comparison_report(source, review, hierarchy, compression):

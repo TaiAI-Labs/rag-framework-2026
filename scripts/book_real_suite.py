@@ -24,6 +24,8 @@ def main(argv=None):
     compare = commands.add_parser("compare-shared", help="Score both frozen protocols in a single local run")
     audit = commands.add_parser("audit-shared", help="Recount saved selections and check the frozen reports")
     audit.add_argument("--comparison", type=Path, required=True)
+    audit.add_argument("--replay-model", action="store_true",
+                       help="After recounting, rerun the pinned local scorer and require identical selections")
     for command in (compare, audit):
         command.add_argument("--model-dir", type=Path, required=True)
         command.add_argument("--source-check", type=Path, required=command is audit)
@@ -51,6 +53,9 @@ def main(argv=None):
         raise RuntimeError("Private real-book suite CLI is disabled in GitHub Actions")
     if args.command == "compare-shared" and (args.source_check is None) != (args.review_check is None):
         parser.error("Supply --source-check and --review-check together")
+    # Avoid an expensive run for an occupied path. The final write still uses exclusive creation.
+    if args.command in ("compare-shared", "audit-shared") and (args.out.exists() or args.out.is_symlink()):
+        raise FileExistsError(args.out)
     source = _record(read_json(args.input), ("works",))
     entries = []
     for row in _list(source["works"], 8):
@@ -92,9 +97,15 @@ def main(argv=None):
         elif args.command == "audit-shared":
             from src.books.review_audit import audit_shared_reviews
 
+            replay_rows = None
+            if args.replay_model:
+                from scripts.book_compression_review import calibration_rows
+
+                replay_rows = calibration_rows()
             result = audit_shared_reviews(entries, read_json(args.review_a), read_json(args.review_b), plan,
                                           model_dir=args.model_dir, source_check=read_json(args.source_check),
-                                          review_check=read_json(args.review_check), comparison=read_json(args.comparison))
+                                          review_check=read_json(args.review_check), comparison=read_json(args.comparison),
+                                          replay_calibration_rows=replay_rows)
         else:
             result = preflight_shared_reviews(entries, read_json(args.review_a), read_json(args.review_b), plan)
     elif args.command == "compression-plan":
