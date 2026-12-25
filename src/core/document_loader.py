@@ -22,12 +22,32 @@ Usage:
 import json
 import csv
 import hashlib
+import re
+from io import BytesIO, TextIOWrapper
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Optional, Dict, Any, Union, Iterable
 from dataclasses import dataclass, field
 
 from langchain_core.documents import Document
+
+
+POSITION_FIELDS = ("page_number", "row_number", "item_index", "page")
+
+
+def source_digest(metadata: Dict[str, Any]) -> Optional[str]:
+    """Return a well-formed declared file digest, if present."""
+    value = metadata.get("source_sha256")
+    return value if isinstance(value, str) and re.fullmatch("[0-9a-f]{64}", value) else None
+
+
+def source_position(metadata: Dict[str, Any]) -> tuple[tuple[str, int], ...]:
+    """Identify a loaded part of a document without renumbering skipped PDF pages."""
+    return tuple(
+        (name, value) for name in POSITION_FIELDS
+        if type(value := metadata.get(name)) is int
+        and value >= (0 if name in ("item_index", "page") else 1)
+    )
 
 
 @dataclass
@@ -108,14 +128,47 @@ class DocumentLoader:
         if not file_path.exists():
             raise FileNotFoundError(f"File not found: {file_path}")
 
-        file_type = self._get_file_type(file_path)
+        self._get_file_type(file_path)
+        stat = file_path.stat()
+        resolved = str(file_path.resolve())
+        file_metadata = {
+            "source": resolved,
+            "absolute_source": resolved,
+            "created_at": self._format_timestamp(stat.st_ctime),
+            "modified_at": self._format_timestamp(stat.st_mtime),
+            **(metadata or {}),
+            "source_mtime_ns": stat.st_mtime_ns,
+        }
+        # A second open by a parser can silently read a different revision.
+        # Hash the exact bytes supplied to the parser, including a BOM or CRLF.
+        content = file_path.read_bytes()
+        docs = self.load_bytes(content, file_path.name, metadata=file_metadata)
+        current = file_path.stat()
+        if (len(content) != stat.st_size or stat.st_size != current.st_size
+                or stat.st_mtime_ns != current.st_mtime_ns
+                or stat.st_dev != current.st_dev or stat.st_ino != current.st_ino):
+            raise ValueError("File changed during loading")
+        return docs
 
-        # Get file metadata
-        file_metadata = self._get_file_metadata(file_path)
-
-        # Merge with custom metadata
-        if metadata:
-            file_metadata.update(metadata)
+    def load_bytes(
+        self, content: bytes, filename: str, metadata: Optional[Dict[str, Any]] = None,
+    ) -> List[Document]:
+        """Parse an immutable snapshot. The name selects a format and is never opened."""
+        if not isinstance(content, bytes):
+            raise TypeError("Expected immutable file bytes")
+        name = Path(filename)
+        file_type = self._get_file_type(name)
+        digest = hashlib.sha256(content).hexdigest()
+        if metadata and "source_sha256" in metadata and metadata["source_sha256"] != digest:
+            raise ValueError("File digest differs from the expected source")
+        file_metadata = {
+            "file_name": name.name,
+            **(metadata or {}),
+            "file_type": file_type,
+            "file_size": len(content),
+            "file_extension": name.suffix.lower(),
+            "source_sha256": digest,
+        }
 
         # Load based on file type
         loader_map = {
@@ -128,13 +181,7 @@ class DocumentLoader:
             "text": self._load_text,
         }
 
-        loader_func = loader_map.get(file_type)
-        if not loader_func:
-            raise ValueError(f"Unsupported file type: {file_type}")
-
-        docs = loader_func(file_path, file_metadata)
-
-        return docs
+        return loader_map[file_type](content, file_metadata)
 
     def load_directory(
         self,
@@ -229,37 +276,11 @@ class DocumentLoader:
             )
         return file_type
 
-    def _get_file_metadata(self, file_path: Path) -> Dict[str, Any]:
-        """Extract file metadata."""
-        stat = file_path.stat()
-        resolved_path = file_path.resolve()
-
-        return {
-            "source": str(resolved_path),
-            "absolute_source": str(resolved_path),
-            "file_name": file_path.name,
-            "file_type": self._get_file_type(file_path),
-            "file_size": stat.st_size,
-            "file_extension": file_path.suffix.lower(),
-            "created_at": self._format_timestamp(stat.st_ctime),
-            "modified_at": self._format_timestamp(stat.st_mtime),
-            "source_mtime_ns": stat.st_mtime_ns,
-            "source_sha256": self._sha256_file(file_path),
-        }
-
     def _format_timestamp(self, timestamp: float) -> str:
         """Format a filesystem timestamp as UTC ISO 8601."""
         return datetime.fromtimestamp(timestamp, tz=timezone.utc).isoformat()
 
-    def _sha256_file(self, file_path: Path) -> str:
-        """Return a stable content hash for update detection."""
-        digest = hashlib.sha256()
-        with open(file_path, "rb") as f:
-            for block in iter(lambda: f.read(1024 * 1024), b""):
-                digest.update(block)
-        return digest.hexdigest()
-
-    def _load_pdf(self, file_path: Path, metadata: Dict[str, Any]) -> List[Document]:
+    def _load_pdf(self, content: bytes, metadata: Dict[str, Any]) -> List[Document]:
         """Load PDF document."""
         try:
             from pypdf import PdfReader
@@ -269,7 +290,7 @@ class DocumentLoader:
                 "Install it with: pip install pypdf"
             )
 
-        reader = PdfReader(str(file_path))
+        reader = PdfReader(BytesIO(content))
         docs = []
 
         for i, page in enumerate(reader.pages):
@@ -286,7 +307,7 @@ class DocumentLoader:
 
         return docs if docs else [Document(page_content="", metadata=metadata)]
 
-    def _load_docx(self, file_path: Path, metadata: Dict[str, Any]) -> List[Document]:
+    def _load_docx(self, content: bytes, metadata: Dict[str, Any]) -> List[Document]:
         """Load DOCX document."""
         try:
             from docx import Document as DocxDocument
@@ -296,7 +317,7 @@ class DocumentLoader:
                 "Install it with: pip install python-docx"
             )
 
-        doc = DocxDocument(str(file_path))
+        doc = DocxDocument(BytesIO(content))
         paragraphs = [p.text for p in doc.paragraphs if p.text.strip()]
 
         if not paragraphs:
@@ -307,7 +328,7 @@ class DocumentLoader:
 
         return [Document(page_content=full_text, metadata=metadata)]
 
-    def _load_html(self, file_path: Path, metadata: Dict[str, Any]) -> List[Document]:
+    def _load_html(self, content: bytes, metadata: Dict[str, Any]) -> List[Document]:
         """Load HTML document."""
         try:
             from bs4 import BeautifulSoup
@@ -317,7 +338,7 @@ class DocumentLoader:
                 "Install it with: pip install beautifulsoup4"
             )
 
-        with open(file_path, "r", encoding=self.encoding) as f:
+        with TextIOWrapper(BytesIO(content), encoding=self.encoding) as f:
             soup = BeautifulSoup(f.read(), "html.parser")
 
         # Remove script and style elements
@@ -334,10 +355,9 @@ class DocumentLoader:
 
         return [Document(page_content=text, metadata=metadata)]
 
-    def _load_markdown(self, file_path: Path, metadata: Dict[str, Any]) -> List[Document]:
+    def _load_markdown(self, raw: bytes, metadata: Dict[str, Any]) -> List[Document]:
         """Load Markdown document."""
-        with open(file_path, "r", encoding=self.encoding) as f:
-            content = f.read()
+        content = raw.decode(self.encoding).replace("\r\n", "\n").replace("\r", "\n")
 
         # Extract title from first heading
         lines = content.split("\n")
@@ -348,11 +368,11 @@ class DocumentLoader:
 
         return [Document(page_content=content, metadata=metadata)]
 
-    def _load_csv(self, file_path: Path, metadata: Dict[str, Any]) -> List[Document]:
+    def _load_csv(self, content: bytes, metadata: Dict[str, Any]) -> List[Document]:
         """Load CSV document."""
         docs = []
 
-        with open(file_path, "r", encoding=self.encoding) as f:
+        with TextIOWrapper(BytesIO(content), encoding=self.encoding) as f:
             reader = csv.DictReader(f)
 
             for i, row in enumerate(reader):
@@ -370,9 +390,9 @@ class DocumentLoader:
 
         return docs if docs else [Document(page_content="", metadata=metadata)]
 
-    def _load_json(self, file_path: Path, metadata: Dict[str, Any]) -> List[Document]:
+    def _load_json(self, content: bytes, metadata: Dict[str, Any]) -> List[Document]:
         """Load JSON document."""
-        with open(file_path, "r", encoding=self.encoding) as f:
+        with TextIOWrapper(BytesIO(content), encoding=self.encoding) as f:
             data = json.load(f)
 
         # Convert JSON to text representation
@@ -392,9 +412,9 @@ class DocumentLoader:
             text = json.dumps(data, indent=2, ensure_ascii=False)
             return [Document(page_content=text, metadata=metadata)]
 
-    def _load_text(self, file_path: Path, metadata: Dict[str, Any]) -> List[Document]:
+    def _load_text(self, raw: bytes, metadata: Dict[str, Any]) -> List[Document]:
         """Load plain text document."""
-        with open(file_path, "r", encoding=self.encoding) as f:
+        with TextIOWrapper(BytesIO(raw), encoding=self.encoding) as f:
             content = f.read()
 
         return [Document(page_content=content, metadata=metadata)]

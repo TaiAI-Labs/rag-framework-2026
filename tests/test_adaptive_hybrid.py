@@ -33,7 +33,7 @@ def test_custom_weights_and_invalid_k():
         plan_hybrid("a", 1, float("nan"), 0.7)
 
 
-@pytest.mark.parametrize("engine", ["legacy", "postings", "compact"])
+@pytest.mark.parametrize("engine", ["legacy", "postings", "compact", "packed"])
 def test_integration_candidate_depth_and_filter(monkeypatch, engine):
     docs = [Document(page_content=f"Thạch Sanh tài liệu {i}", metadata={"source": str(i), "group": i % 2})
             for i in range(20)]

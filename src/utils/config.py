@@ -145,6 +145,8 @@ class Config:
         "ENABLE_DOCUMENT_CARDS": "true",
         # Knowledge graph with community reports at ingest (GraphRAG, "graph" extra).
         "ENABLE_GRAPH": "false",
+        # Chunk vectors computed within their whole document (late chunking, local models).
+        "ENABLE_LATE_CHUNKING": "false",
         "ENABLE_CACHE": "true",
         "ENABLE_API_AUTH": "false",
         "API_KEYS": "",
@@ -350,3 +352,55 @@ class Config:
             "enable_hybrid_search": self.get_bool("ENABLE_HYBRID_SEARCH"),
             "enable_reranking": self.get_bool("ENABLE_RERANKING"),
         }
+
+
+def resolve_index_journal_path(
+    configured: Optional[str], job_state_path: Optional[str], production: bool
+) -> Optional[str]:
+    """The API and standalone MCP must take the same local collection lease."""
+    if configured or not production:
+        return configured or None
+    if not job_state_path:
+        raise ValueError("Production requires INGEST_JOB_STATE_PATH")
+    return str(Path(job_state_path).resolve().parent / "index-journal.sqlite3")
+
+
+def pipeline_settings(config: Optional[Config] = None) -> Dict[str, Any]:
+    """
+    AdvancedRAG keyword arguments from the environment (.env).
+
+    The API and the MCP server build their pipeline from these, so both
+    serve the same index with the same retrieval settings.
+    """
+    config = config or Config()
+    provider = config.get("DEFAULT_VECTOR_STORE", "faiss")
+    settings = dict(
+        llm_provider=config.get("DEFAULT_LLM_PROVIDER", "openai"),
+        llm_model=config.get("DEFAULT_LLM_MODEL"),
+        embedding_provider=config.get("DEFAULT_EMBEDDING_PROVIDER", "huggingface"),
+        embedding_model=config.get("DEFAULT_EMBEDDING_MODEL"),
+        embedding_device=config.get("EMBEDDING_DEVICE") or None,
+        vector_store_provider=provider,
+        collection_name=config.get("DEFAULT_COLLECTION_NAME", "default"),
+        persist_directory=config.get("PERSIST_DIRECTORY"),
+        chunk_size=config.get_int("CHUNK_SIZE", default=500),
+        chunk_overlap=config.get_int("CHUNK_OVERLAP", default=50),
+        retrieval_k=config.get_int("RETRIEVAL_K", default=5),
+        use_hybrid=config.get_bool("ENABLE_HYBRID_SEARCH", default=True),
+        use_reranking=config.get_bool("ENABLE_RERANKING", default=True),
+        reranker_model=config.get("DEFAULT_RERANKER_MODEL") or None,
+        use_parent_context=config.get_bool("ENABLE_PARENT_CONTEXT", default=True),
+        use_document_cards=config.get_bool("ENABLE_DOCUMENT_CARDS", default=True),
+        use_graph=config.get_bool("ENABLE_GRAPH", default=False),
+        use_late_chunking=config.get_bool("ENABLE_LATE_CHUNKING", default=False),
+        # 0 tokens: the model's own limit.
+        late_chunking_max_tokens=config.get_int("LATE_CHUNKING_MAX_TOKENS", default=512) or None,
+        late_chunking_chunk_weight=config.get_float("LATE_CHUNKING_CHUNK_WEIGHT", default=0.7),
+        use_cache=config.get_bool("ENABLE_CACHE", default=False),
+        cache_ttl=config.get_int("CACHE_TTL", default=3600),
+    )
+    if provider == "qdrant":
+        # A Qdrant server when QDRANT_URL is set, embedded in PERSIST_DIRECTORY otherwise.
+        settings["vector_store_url"] = config.get("QDRANT_URL") or None
+        settings["vector_store_api_key"] = config.get("QDRANT_API_KEY") or None
+    return settings

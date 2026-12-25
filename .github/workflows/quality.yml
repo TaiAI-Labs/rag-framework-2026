@@ -86,6 +86,16 @@ jobs:
         run: |
           python -m scripts.compare_retrieval_parity retrieval-ci.json retrieval-compact.json
           python scripts/eval.py compare retrieval-ci.json retrieval-compact.json --gate
+      - name: Packed BM25 candidate (same corpus, model and runner)
+        env:
+          RAG_BM25_ENGINE: packed
+        run: >-
+          python scripts/eval.py retrieval --configs hybrid --device cpu
+          --vector-store qdrant --out retrieval-packed.json
+      - name: Packed candidate parity and quality gate
+        run: |
+          python -m scripts.compare_retrieval_parity retrieval-compact.json retrieval-packed.json
+          python scripts/eval.py compare retrieval-ci.json retrieval-packed.json --gate
       - name: Adaptive hybrid candidate (legacy BM25, same model and corpus)
         env:
           RAG_ADAPTIVE_HYBRID: "on"
@@ -155,6 +165,7 @@ jobs:
             bm25-ab.json
             embedding-cache-ab.json
             retrieval-compact.json
+            retrieval-packed.json
             compact-bm25-ab.json
             retrieval-adaptive.json
             adaptive-hybrid-ab.json

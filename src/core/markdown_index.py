@@ -8,10 +8,11 @@ Utilities for tracking Markdown knowledge folders by content hash.
 import hashlib
 import json
 import os
+import stat
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Mapping, Optional
 
 from langchain_core.documents import Document
 
@@ -90,23 +91,42 @@ class MarkdownFolderIndexer:
         fingerprints: Dict[str, Dict[str, Any]] = {}
         excluded_dirs = {".git", ".venv", "__pycache__", ".pytest_cache"}
 
-        for file_path in sorted(directory.rglob("*")):
-            if not file_path.is_file():
-                continue
-            if file_path.suffix.lower() not in self.extensions:
-                continue
-            if any(part in excluded_dirs for part in file_path.parts):
-                continue
+        # Path.rglob can suppress directory errors. An incomplete scan is
+        # never evidence that all files below the missing path were removed.
+        def fail(error):
+            raise error
 
-            rel_path = file_path.relative_to(directory).as_posix()
-            stat = file_path.stat()
-            fingerprints[rel_path] = {
-                "sha256": self._sha256_file(file_path),
-                "size": stat.st_size,
-                "mtime_ns": stat.st_mtime_ns,
-            }
+        for parent, dirs, files in os.walk(directory, onerror=fail):
+            dirs[:] = [name for name in dirs if name not in excluded_dirs]
+            for name in files:
+                file_path = Path(parent) / name
+                if file_path.suffix.lower() not in self.extensions:
+                    continue
+                info = file_path.stat()
+                if not stat.S_ISREG(info.st_mode):
+                    continue
+                rel_path = file_path.relative_to(directory).as_posix()
+                fingerprints[rel_path] = {
+                    "sha256": self._sha256_file(file_path),
+                    "size": info.st_size,
+                    "mtime_ns": info.st_mtime_ns,
+                }
+        return dict(sorted(fingerprints.items()))
 
-        return fingerprints
+    @staticmethod
+    def validate_loaded(docs, manifest, names):
+        """Only publish a refresh whose loaded Markdown matches its scan."""
+        seen = set()
+        for doc in docs:
+            name = doc.metadata["relative_source"]
+            if not doc.page_content.strip():
+                raise ValueError(f"File has no indexable text: {name}")
+            if (name in seen or name not in manifest
+                    or doc.metadata.get("source_sha256") != manifest[name]["sha256"]):
+                raise ValueError("Markdown source changed during refresh")
+            seen.add(name)
+        if seen != set(names):
+            raise ValueError("Incomplete Markdown refresh")
 
     def compare(
         self,
@@ -185,9 +205,13 @@ class MarkdownFolderIndexer:
             if os.path.exists(name):
                 os.unlink(name)
 
-    def assign_stable_chunk_ids(self, chunks: List[Document]) -> List[str]:
-        """Attach deterministic document_id and chunk_id metadata to chunks."""
-        per_source_index: Dict[str, int] = {}
+    def assign_stable_chunk_ids(
+        self, chunks: List[Document], *, existing_by_id: Optional[Mapping[str, Document]] = None
+    ) -> List[str]:
+        """Scope both identity and ordinal to the same source as replacement."""
+        existing = existing_by_id or {}
+        per_source_index = {}
+        document_keys = {}
         chunk_ids = []
 
         for chunk in chunks:
@@ -199,16 +223,31 @@ class MarkdownFolderIndexer:
                 or "unknown"
             )
             source_key = str(source_key)
-            chunk_index = per_source_index.get(source_key, 0)
-            per_source_index[source_key] = chunk_index + 1
+            root = metadata.get("source_root")
+            scope = (root, source_key)
+            chunk_index = per_source_index.get(scope, 0)
+            per_source_index[scope] = chunk_index + 1
 
             source_hash = str(metadata.get("source_sha256") or "")
-            document_id = self._hash_text(f"{source_key}:{source_hash}")
             content_hash = self._hash_text(chunk.page_content)
             start_index = metadata.get("start_index", "")
-            chunk_id = self._hash_text(
-                f"{source_key}:{source_hash}:{start_index}:{chunk_index}:{content_hash}"
-            )
+            suffix = f":{start_index}:{chunk_index}:{content_hash}"
+            key = f"{source_key}:{source_hash}"
+            if root is not None:
+                version = (scope, source_hash)
+                if version not in document_keys:
+                    # Replay an existing v1 document in place only when its
+                    # original first chunk belongs to this very same root.
+                    old = existing.get(self._hash_text(key + suffix))
+                    if old is None or old.metadata.get("source_root") != root:
+                        key = json.dumps([root, source_key, source_hash], separators=(",", ":"))
+                    document_keys[version] = key
+                key = document_keys[version]
+            document_id = self._hash_text(key)
+            chunk_id = self._hash_text(key + suffix)
+            previous = existing.get(chunk_id)
+            if previous is not None and previous.metadata.get("source_root") != root:
+                raise ValueError("Chunk ID belongs to another source root")
 
             metadata["document_id"] = document_id
             metadata["chunk_id"] = chunk_id

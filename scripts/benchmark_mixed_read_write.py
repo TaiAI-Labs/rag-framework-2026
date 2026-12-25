@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import tempfile
 import threading
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import time
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -15,8 +15,10 @@ import uuid
 import numpy as np
 
 from scripts.benchmark_retrieval_load import require_ci
-from scripts.qdrant_transport_diagnostics import benchmark_transport, transport_metadata
+from scripts.qdrant_query_trace import trace_queries
+from scripts.qdrant_transport_diagnostics import benchmark_transport, error_summary, transport_metadata
 from src.core.embeddings import DocumentCachedEmbeddings, QueryCachedEmbeddings
+from src.core.vector_store import delete_qdrant_collection
 from src.rag.advanced_rag import AdvancedRAG
 from tests.fakes import HashEmbeddings
 
@@ -114,14 +116,10 @@ def settle_cycle(readers, writer, errors):
                 writes.extend(result)
         except Exception as exc:
             if len(errors) < 32:
-                errors.append({"role": role, "index": index,
-                               "exception": type(exc).__name__,
-                               "cause": type(exc.__cause__ or exc.__context__).__name__})
+                errors.append({"role": role, "index": index, **error_summary(exc)})
             elif role == "writer":
                 # Reserve visibility of writer failures when many readers fail.
-                errors[-1] = {"role": role, "index": index,
-                              "exception": type(exc).__name__,
-                              "cause": type(exc.__cause__ or exc.__context__).__name__}
+                errors[-1] = {"role": role, "index": index, **error_summary(exc)}
             if primary is None:
                 primary = exc
     if primary is not None:
@@ -134,15 +132,14 @@ def cleanup_mixed_run(client, rag, collection_name, primary, failure_report, con
     cleanup_errors = []
     first_error = None
     for phase, operation in (
-        ("delete_collection", lambda: client.delete_collection(collection_name)),
+        ("delete_collection", lambda: delete_qdrant_collection(client, collection_name)),
         ("close_journal", rag.close_transaction_journal),
         ("close_store", rag.vector_store.close),
     ):
         try:
             operation()
         except BaseException as exc:
-            cleanup_errors.append({"phase": phase, "exception": type(exc).__name__,
-                                   "cause": type(exc.__cause__ or exc.__context__).__name__})
+            cleanup_errors.append({"phase": phase, **error_summary(exc)})
             if first_error is None:
                 first_error = exc
     if not cleanup_errors:
@@ -168,7 +165,7 @@ def run(size, mode, cycles=1, readers_per_cycle=80, workers=4, failure_report=No
     manager = SimpleNamespace(embeddings=wrapper, embed_documents=wrapper.embed_documents,
                               embed_query=wrapper.embed_query)
     collection_name = "mixed_" + uuid.uuid4().hex
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory() as tmp, ExitStack() as observers:
         with patch("src.rag.advanced_rag.EmbeddingsManager", return_value=manager):
             rag = AdvancedRAG(vector_store_provider="qdrant",
                               vector_store_url="http://127.0.0.1:6333",
@@ -186,6 +183,7 @@ def run(size, mode, cycles=1, readers_per_cycle=80, workers=4, failure_report=No
         cycle_errors = []
         failure_guard = threading.Lock()
         try:
+            observers.enter_context(trace_queries(client, collection_name, mode))
             start = time.perf_counter()
             rag.add_texts([f"Tai lieu nghien cuu ma {i}" for i in range(size)],
                           [{"source": f"base-{i}", "group": "base"} for i in range(size)])
@@ -206,8 +204,7 @@ def run(size, mode, cycles=1, readers_per_cycle=80, workers=4, failure_report=No
                     with failure_guard:
                         if len(failures) < 32:
                             failures.append({"operation": "read", "elapsed_ms": (time.perf_counter()-start)*1000,
-                                             "exception": type(exc).__name__,
-                                             "cause": type(exc.__cause__ or exc.__context__).__name__})
+                                             **error_summary(exc)})
                     raise
                 if not docs or any(d.metadata.get("source") != source for d in docs):
                     raise RuntimeError("Missing or cross-source read")
@@ -265,8 +262,8 @@ def run(size, mode, cycles=1, readers_per_cycle=80, workers=4, failure_report=No
             primary = exc
             if failure_report is not None:
                 details = {**context, "cycle_index": cycle_index,
-                           "phase": phase, "exception": type(exc).__name__,
-                           "cause": type(exc.__cause__ or exc.__context__).__name__,
+                           "phase": phase, **error_summary(exc),
+                           "index_recovery_required": rag.index_recovery_required,
                            "read_failures": failures, "cycle_errors": cycle_errors, "passed": False}
                 if lock is not None:
                     details["lock_timings"] = lock.report()

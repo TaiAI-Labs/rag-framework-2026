@@ -137,10 +137,15 @@ def test_failed_rollback_blocks_until_restart(monkeypatch, tmp_path):
         rag.retrieve("Thạch Sanh")
     with pytest.raises(IndexRecoveryRequired):
         rag.list_documents()
+    # A rollback failure can leave both changed and unchanged chunks in memory.
+    for name in ("tam_cam.md", "thach_sanh.md", "missing.md"):
+        with pytest.raises(IndexRecoveryRequired):
+            rag.document_text(name)
     rag.close_transaction_journal()
     rag.vector_store.close()
     recovered = build(monkeypatch, tmp_path)
     assert_snapshot(snapshot(recovered), original)
+    assert "Thạch Sanh" in recovered.document_text("thach_sanh.md")["text"]
     recovered.close_transaction_journal()
     recovered.vector_store.close()
 
