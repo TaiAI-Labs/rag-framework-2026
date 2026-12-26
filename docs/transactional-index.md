@@ -93,6 +93,13 @@ selection before the single delete request. The SQLite record format and
 reverse replay order are unchanged. Startup also replays journals written by
 the previous version, including all IDs it captured in advance.
 
+If the first 64-point upsert times out and its rollback delete loses its
+acknowledgement, a 260-point replacement retains one undo record for the
+first 128 IDs. A failure after all 260 points have been written retains
+three records if rollback is interrupted. Both cases block reads and writes.
+Check which writes started before interpreting the record count. A missing
+response alone cannot distinguish an applied write from an unapplied one.
+
 ### Restart after an interrupted rollback
 
 Before replay, the journal checks each collection mentioned in a point record once.

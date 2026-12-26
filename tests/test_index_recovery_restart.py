@@ -8,6 +8,7 @@ import pytest
 from langchain_core.documents import Document
 
 from src.core.index_transaction import IndexJournal, IndexRecoveryRequired
+from src.core.qdrant_access import require_completed
 from src.core.vector_store import VectorStoreManager
 from tests.test_graph_index import make_rag
 
@@ -224,6 +225,23 @@ def test_failed_restore_keeps_primary_error_when_close_fails(monkeypatch, tmp_pa
 def test_lost_delete_ack_during_rollback_preserves_all_batches_on_restart(
     monkeypatch, tmp_path, server,
 ):
+    _restart_after_lost_delete(monkeypatch, tmp_path, server, write_failure="after_all")
+
+
+@pytest.mark.parametrize("server", [
+    False,
+    pytest.param(True, marks=pytest.mark.skipif(
+        not os.getenv("QDRANT_TEST_URL"), reason="requires isolated Qdrant service")),
+])
+@pytest.mark.parametrize("write_failure", ["before_first", "after_first"])
+def test_first_write_timeout_and_lost_rollback_ack_survive_restart(
+    monkeypatch, tmp_path, server, write_failure,
+):
+    _restart_after_lost_delete(monkeypatch, tmp_path, server, write_failure=write_failure)
+
+
+def _restart_after_lost_delete(monkeypatch, tmp_path, server, *, write_failure):
+    partial = write_failure != "after_all"
     options = {"collection_name": "recovery_" + uuid.uuid4().hex}
     if server:
         options["vector_store_url"] = os.environ["QDRANT_TEST_URL"]
@@ -232,25 +250,44 @@ def test_lost_delete_ack_during_rollback_preserves_all_batches_on_restart(
         with rag._index_transaction():
             rag.vector_store.add_documents([Document(page_content="original")], ids=["0"])
         client = rag.vector_store.store.client
+        upsert = client.upsert
         delete = client.delete
-        attempts = []
+        writes, deletes = [], []
+        write_error = TimeoutError("lost upsert acknowledgement")
+        delete_error = TimeoutError("lost delete acknowledgement")
+
+        def interrupt_first(*args, **kwargs):
+            writes.append(len(kwargs["points"]))
+            if write_failure == "after_first":
+                require_completed(upsert(*args, **kwargs))
+            raise write_error
 
         def lost_ack(*args, **kwargs):
-            delete(*args, **kwargs)
-            attempts.append(True)
-            raise TimeoutError("lost delete acknowledgement")
+            require_completed(delete(*args, **kwargs))
+            deletes.append(True)
+            raise delete_error
 
         with monkeypatch.context() as patch:
             patch.setattr(client, "delete", lost_ack)
-            with pytest.raises(IndexRecoveryRequired, match="rollback failed"):
+            with pytest.raises(IndexRecoveryRequired, match="rollback failed") as failed:
                 with rag._index_transaction():
-                    rag.vector_store.add_documents(
-                        [Document(page_content=f"replacement {i}") for i in range(260)],
-                        ids=[str(i) for i in range(260)],
-                    )
-                    raise TimeoutError("lost upsert acknowledgement")
-        assert attempts == [True]
-        assert counts(tmp_path) == (1, 3)
+                    # Restore the real upsert before undo needs to put back ID 0.
+                    with monkeypatch.context() as writer:
+                        if partial:
+                            writer.setattr(client, "upsert", interrupt_first)
+                        rag.vector_store.add_documents(
+                            [Document(page_content=f"replacement {i}") for i in range(260)],
+                            ids=[str(i) for i in range(260)],
+                        )
+                    raise write_error
+        # An unrelated transport error must not satisfy either injected failure.
+        assert failed.value.__context__ is delete_error
+        assert delete_error.__context__ is write_error
+        assert deletes == [True]
+        assert writes == ([64] if partial else [])
+        # Only a started window of 128 IDs has a durable before-image.
+        pending = (1, 1) if partial else (1, 3)
+        assert counts(tmp_path) == pending
         assert rag.index_recovery_required
         with pytest.raises(IndexRecoveryRequired):
             rag.retrieve("original")
@@ -269,7 +306,7 @@ def test_lost_delete_ack_during_rollback_preserves_all_batches_on_restart(
             patch.setattr("src.core.index_transaction.IndexJournal._undo", stop_replay)
             with pytest.raises(TimeoutError, match="offline during startup") as failure:
                 pipeline(monkeypatch, tmp_path, **options)
-        assert counts(tmp_path) == (1, 3)
+        assert counts(tmp_path) == pending
         rag = pipeline(monkeypatch, tmp_path, **options)
         assert failure.value.__traceback__ is not None
         assert counts(tmp_path) == (0, 0)
