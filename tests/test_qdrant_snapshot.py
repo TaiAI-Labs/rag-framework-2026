@@ -2,6 +2,7 @@
 import io
 import json
 import tarfile
+from unittest.mock import Mock
 
 import pytest
 
@@ -70,6 +71,68 @@ def test_sparse_files_are_checked_by_content(tmp_path):
     path.write_bytes(snapshot(hole(MARKER)))
     with pytest.raises(ValueError, match="unreadable version.info"):
         check_snapshot(path, VERSION)
+
+
+@pytest.mark.parametrize("kind", [
+    tarfile.XHDTYPE, tarfile.XGLTYPE, tarfile.SOLARIS_XHDTYPE,
+    tarfile.GNUTYPE_LONGNAME, tarfile.GNUTYPE_LONGLINK,
+])
+@pytest.mark.parametrize("size", [1024 * 1024 + 1, -1])
+def test_invalid_extension_size_stops_at_header(kind, size):
+    class HeaderOnly(io.BytesIO):
+        def read(self, n):
+            if self.tell() + n > tarfile.BLOCKSIZE:
+                pytest.fail("read extension payload before validating its declared size")
+            return super().read(n)
+
+    header = tarfile.TarInfo("extension")
+    header.type = kind
+    header.size = size
+    path = Mock()
+    path.open.return_value = HeaderOnly(header.tobuf(format=tarfile.GNU_FORMAT))
+    with pytest.raises(ValueError, match="excessive metadata size"):
+        check_snapshot(path, VERSION)
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_complete_pax_record_limit_is_independent_of_read_chunking(tmp_path, nested):
+    def extended(size):
+        header = tarfile.TarInfo("extension")
+        header.type = tarfile.XHDTYPE
+        header.size = size
+        prefix = f"{size} comment=".encode()
+        record = prefix + b"a" * (size - len(prefix) - 1) + b"\n"
+        padding = bytes(-size % tarfile.BLOCKSIZE)
+        data = header.tobuf() + record + padding
+        return snapshot(data + GOOD) if nested else data + snapshot()
+
+    path = tmp_path / "test.snapshot"
+    path.write_bytes(extended(1024 * 1024))
+    check_snapshot(path, VERSION)
+    path.write_bytes(extended(1024 * 1024 + 1))
+    with pytest.raises(ValueError, match="excessive metadata size"):
+        check_snapshot(path, VERSION)
+
+
+def test_global_pax_header_cannot_hide_an_oversized_extension(tmp_path):
+    first = tarfile.TarInfo("global")
+    first.type = tarfile.XGLTYPE
+    record = b"11 uid=123\n"
+    first.size = len(record)
+    second = tarfile.TarInfo("extension")
+    second.type = tarfile.GNUTYPE_LONGNAME
+    second.size = 2 * 1024 * 1024
+    path = tmp_path / "test.snapshot"
+    path.write_bytes(first.tobuf() + record.ljust(tarfile.BLOCKSIZE, b"\0") + second.tobuf())
+    with pytest.raises(ValueError, match="excessive metadata size"):
+        check_snapshot(path, VERSION)
+
+
+def test_large_regular_members_are_skipped(tmp_path):
+    segment = archive([("snapshot/files/vectors.dat", bytes(2 * 1024 * 1024)), (MARKER, b"0.6.0")])
+    path = tmp_path / "test.snapshot"
+    path.write_bytes(snapshot(segment))
+    check_snapshot(path, VERSION)
 
 
 def test_excessive_extended_header_size_is_rejected_before_read(tmp_path):

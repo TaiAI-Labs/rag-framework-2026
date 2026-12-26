@@ -13,6 +13,12 @@ one collection marker and one `snapshot/files/version.info` per segment under
 `<shard>/segments/*.tar`. Other server versions retain the existing inventory,
 checksum and matching-version requirements.
 
+The reader checks the declared length of each PAX or GNU long name/link
+extension before parsing its payload. The limit is 1 MiB per extension in
+both the collection and segment archives, even when Python reads the payload
+in smaller chunks. Regular files such as vector data and WAL files can be
+larger. The reader seeks past those files.
+
 A local WSL1 drill produced snapshots whose segment version strings contained
 only zero bytes. The downloaded bytes matched the server archive. On an
 `Invalid Qdrant snapshot` error, keep the last verified backup, check the

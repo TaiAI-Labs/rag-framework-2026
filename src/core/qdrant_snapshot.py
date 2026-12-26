@@ -4,8 +4,24 @@ import tarfile
 from pathlib import Path
 
 
+_MAX_METADATA_SIZE = 1024 * 1024
+_EXTENDED_HEADERS = (
+    tarfile.XHDTYPE, tarfile.XGLTYPE, tarfile.SOLARIS_XHDTYPE,
+    tarfile.GNUTYPE_LONGNAME, tarfile.GNUTYPE_LONGLINK,
+)
+
+
 def _invalid(reason):
     raise ValueError(f"Invalid Qdrant snapshot: {reason}")
+
+
+class _SnapshotInfo(tarfile.TarInfo):
+    def _proc_member(self, archive):
+        # tarfile may read a single extension in several small chunks. Check
+        # its declared length before dispatch, including chained extensions.
+        if self.type in _EXTENDED_HEADERS and not 0 <= self.size <= _MAX_METADATA_SIZE:
+            _invalid("excessive metadata size")
+        return super()._proc_member(archive)
 
 
 class _Reader:
@@ -18,9 +34,13 @@ class _Reader:
         self.tell = stream.tell
 
     def read(self, size):
-        if not 0 <= size <= 1024 * 1024:
+        if not 0 <= size <= _MAX_METADATA_SIZE:
             _invalid("excessive metadata size")
         return self._stream.read(size)
+
+
+def _open_archive(stream):
+    return tarfile.open(fileobj=_Reader(stream), mode="r:", tarinfo=_SnapshotInfo)
 
 
 def _members(archive, *, segment=False):
@@ -47,7 +67,7 @@ def _version(archive, member):
 
 
 def _segment(stream):
-    with tarfile.open(fileobj=_Reader(stream), mode="r:") as inner:
+    with _open_archive(stream) as inner:
         found = False
         for entry in _members(inner, segment=True):
             if entry.name == "snapshot/files/version.info":
@@ -68,7 +88,7 @@ def check_snapshot(path: Path, server_version: str) -> None:
     if server_version != "1.20.3":
         return
     try:
-        with path.open("rb") as source, tarfile.open(fileobj=_Reader(source), mode="r:") as outer:
+        with path.open("rb") as source, _open_archive(source) as outer:
             segments = set()
             found = False
             for entry in _members(outer):
