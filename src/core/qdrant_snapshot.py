@@ -5,6 +5,7 @@ from pathlib import Path
 
 
 _MAX_METADATA_SIZE = 1024 * 1024
+_MAX_EXTENSIONS_PER_MEMBER = 16
 _EXTENDED_HEADERS = (
     tarfile.XHDTYPE, tarfile.XGLTYPE, tarfile.SOLARIS_XHDTYPE,
     tarfile.GNUTYPE_LONGNAME, tarfile.GNUTYPE_LONGLINK,
@@ -19,9 +20,19 @@ class _SnapshotInfo(tarfile.TarInfo):
     def _proc_member(self, archive):
         # tarfile may read a single extension in several small chunks. Check
         # its declared length before dispatch, including chained extensions.
-        if self.type in _EXTENDED_HEADERS and not 0 <= self.size <= _MAX_METADATA_SIZE:
-            _invalid("excessive metadata size")
-        return super()._proc_member(archive)
+        reader = archive.fileobj
+        if self.type in _EXTENDED_HEADERS:
+            if not 0 <= self.size <= _MAX_METADATA_SIZE:
+                _invalid("excessive metadata size")
+            if reader.header_depth >= _MAX_EXTENSIONS_PER_MEMBER:
+                _invalid("too many extended headers")
+        # PAX and GNU long names parse the next header recursively. A regular
+        # member ends the chain, so the limit does not count unrelated files.
+        reader.header_depth += 1
+        try:
+            return super()._proc_member(archive)
+        finally:
+            reader.header_depth -= 1
 
 
 class _Reader:
@@ -29,6 +40,7 @@ class _Reader:
 
     def __init__(self, stream):
         self._stream = stream
+        self.header_depth = 0
         self.seek = stream.seek
         self.seekable = stream.seekable
         self.tell = stream.tell
@@ -36,7 +48,12 @@ class _Reader:
     def read(self, size):
         if not 0 <= size <= _MAX_METADATA_SIZE:
             _invalid("excessive metadata size")
-        return self._stream.read(size)
+        data = self._stream.read(size)
+        # A continuation block (including a GNU sparse map) must be complete.
+        # Outside member processing, tarfile may probe EOF after the last file.
+        if self.header_depth and len(data) != size:
+            _invalid("truncated metadata")
+        return data
 
 
 def _open_archive(stream):

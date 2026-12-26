@@ -54,23 +54,87 @@ def test_qdrant_segments_can_end_exactly_after_last_file_block(tmp_path):
     check_snapshot(path, VERSION)
 
 
-def test_sparse_files_are_checked_by_content(tmp_path):
+def sparse_header(name, *, extended=False):
     # A GNU sparse entry with a logical length of five and no data extents.
-    def hole(name):
-        entry = tarfile.TarInfo(name)
-        entry.type = tarfile.GNUTYPE_SPARSE
-        header = bytearray(entry.tobuf(format=tarfile.GNU_FORMAT))
-        header[483:495] = b"00000000005\x00"
-        header[148:156] = b"        "
-        header[148:156] = b"%06o\x00 " % sum(header)
-        return bytes(header)
+    entry = tarfile.TarInfo(name)
+    entry.type = tarfile.GNUTYPE_SPARSE
+    header = bytearray(entry.tobuf(format=tarfile.GNU_FORMAT))
+    header[482] = int(extended)
+    header[483:495] = b"00000000005\x00"
+    header[148:156] = b"        "
+    header[148:156] = b"%06o\x00 " % sum(header)
+    return bytes(header)
 
+
+def test_sparse_files_are_checked_by_content(tmp_path):
     path = tmp_path / "test.snapshot"
-    path.write_bytes(snapshot(hole("snapshot/files/status.dat") + GOOD))
+    path.write_bytes(snapshot(sparse_header("snapshot/files/status.dat") + GOOD))
     check_snapshot(path, VERSION)
-    path.write_bytes(snapshot(hole(MARKER)))
+    path.write_bytes(snapshot(sparse_header(MARKER)))
     with pytest.raises(ValueError, match="unreadable version.info"):
         check_snapshot(path, VERSION)
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_extension_chain_limit_applies_to_one_member_at_a_time(tmp_path, nested):
+    def prefix(count):
+        header = tarfile.TarInfo("extension")
+        header.type = tarfile.XHDTYPE
+        record = b"11 uid=123\n"
+        header.size = len(record)
+        return (header.tobuf() + record.ljust(tarfile.BLOCKSIZE, b"\0")) * count
+
+    def chained(count):
+        # Two members at the limit must work even in the same archive.
+        data = GOOD if nested else snapshot()
+        first_end = 2 * tarfile.BLOCKSIZE
+        data = prefix(16) + data[:first_end] + prefix(count) + data[first_end:]
+        return snapshot(data) if nested else data
+
+    path = tmp_path / "test.snapshot"
+    path.write_bytes(chained(16))
+    check_snapshot(path, VERSION)
+    path.write_bytes(chained(17))
+    with pytest.raises(ValueError, match="too many extended headers"):
+        check_snapshot(path, VERSION)
+
+
+def test_long_extension_chain_stops_before_reading_next_payload():
+    class HeadersOnly(io.BytesIO):
+        def read(self, n):
+            if self.tell() + n > 17 * tarfile.BLOCKSIZE:
+                pytest.fail("read payload beyond the extension chain limit")
+            return super().read(n)
+
+    header = tarfile.TarInfo("extension")
+    header.type = tarfile.XGLTYPE
+    data = header.tobuf() * 16
+    header.type = tarfile.GNUTYPE_LONGNAME
+    header.size = 10
+    path = Mock()
+    path.open.return_value = HeadersOnly(data + header.tobuf())
+    with pytest.raises(ValueError, match="too many extended headers"):
+        check_snapshot(path, VERSION)
+
+
+@pytest.mark.parametrize("nested", [False, True])
+@pytest.mark.parametrize("available", [0, 504, 511])
+def test_short_sparse_extension_block_is_rejected(tmp_path, nested, available):
+    # A sparse header with the continuation flag set requires a complete block.
+    data = sparse_header("snapshot/files/status.dat", extended=True) + bytes(available)
+    path = tmp_path / "test.snapshot"
+    # Start with valid markers. A final short block must not be mistaken for
+    # an allowed segment EOF after an otherwise complete member.
+    path.write_bytes(snapshot(GOOD[:2048] + data) if nested else data)
+    with pytest.raises(ValueError, match="truncated metadata"):
+        check_snapshot(path, VERSION)
+
+
+def test_complete_sparse_extension_block_is_accepted(tmp_path):
+    data = sparse_header("snapshot/files/status.dat", extended=True) + bytes(tarfile.BLOCKSIZE)
+    path = tmp_path / "test.snapshot"
+    path.write_bytes(snapshot(data + GOOD))
+    check_snapshot(path, VERSION)
 
 
 @pytest.mark.parametrize("kind", [
