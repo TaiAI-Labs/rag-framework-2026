@@ -4,12 +4,14 @@ Optionally pair numbered synthetic requests with client timings. Do not
 persist raw logs, payloads, environment values or arbitrary headers.
 """
 import argparse
+from collections import Counter, defaultdict
 from itertools import islice
 import json
 import math
 import re
 import sys
 
+from scripts.qdrant_connection_trace import MAX_CONNECTIONS
 from scripts.qdrant_query_trace import (
     COUNTS, ERRORS, JOURNAL_COUNTS, MAX_POINT_CALLS, MAX_POINT_ERRORS, MAX_QUERIES,
     MAX_STAGE_ERRORS, MAX_TRACE_BYTES, MODES, PREFIXES, STAGES, UPSERT_COUNTS, trace_path,
@@ -106,10 +108,12 @@ def _validate_point_calls(calls, tagged, overflow):
         raise ValueError("Inconsistent client point call counters")
 
 
-def _validate_observation(row, expected_id):
-    if (not isinstance(row, dict) or set(row) != {
-            "id", "connect_started", "stage_errors", "error", "errno", "status", "elapsed_us",
-            "started_unix_us", "headers_start_us", "headers_wait_us"}
+def _validate_observation(row, expected_id, *, connection=False):
+    fields = {"id", "connect_started", "stage_errors", "error", "errno", "status", "elapsed_us",
+              "started_unix_us", "headers_start_us", "headers_wait_us"}
+    if connection:
+        fields.add("connection")
+    if (not isinstance(row, dict) or set(row) != fields
             or type(row["id"]) is not int or row["id"] != expected_id
             or type(row["connect_started"]) is not bool
             or type(row["started_unix_us"]) is not int or not 0 < row["started_unix_us"] < 10**17
@@ -126,6 +130,101 @@ def _validate_observation(row, expected_id):
                 or event["stage"] not in STAGES or event["error"] not in ERRORS
                 or not _valid_errno(event["errno"])):
             raise ValueError("Invalid client trace event")
+
+
+def _valid_elapsed_ns(value):
+    return type(value) is int and 0 <= value < 10**14
+
+
+def _validate_connection(row):
+    item = row["connection"]
+    if not isinstance(item, dict) or set(item) != {
+            "workers", "route", "id", "request_no", "send_ns", "headers_failed_ns", "pool_close"}:
+        raise ValueError("Invalid connection observation")
+    failed = item["headers_failed_ns"]
+    header_error = any(e["stage"] == "http11.receive_response_headers" for e in row["stage_errors"])
+    if (failed is not None) != header_error or (header_error and not _valid_elapsed_ns(failed)):
+        raise ValueError("Invalid connection failure timing")
+    key, number, sent = item["id"], item["request_no"], item["send_ns"]
+    close = item["pool_close"]
+    if key is None and number is None and sent is None and close is None:
+        return  # No accepted send, e.g. a failed TCP connection.
+    if (type(key) is not int or not 1 <= key <= MAX_CONNECTIONS
+            or type(number) is not int or not 1 <= number <= MAX_CONNECTIONS
+            or row["connect_started"] != (number == 1)
+            or not _valid_elapsed_ns(sent) or (header_error and failed < sent)):
+        raise ValueError("Invalid connection request")
+    if close is not None and (
+            not isinstance(close, dict) or set(close) != {"state", "start_ns", "end_ns"}
+            or close["state"] not in ("ACTIVE", "IDLE", "CLOSED")
+            or not _valid_elapsed_ns(close["start_ns"]) or not _valid_elapsed_ns(close["end_ns"])
+            or close["end_ns"] < close["start_ns"]
+            or (close["state"] == "IDLE" and close["start_ns"] < sent)):
+        raise ValueError("Invalid connection close")
+
+
+def _connection_summary(rows, available):
+    """Check v6 before copying examples. Concurrent requests may be dispatched out of ID order."""
+    if type(available) is not bool:
+        raise ValueError("Invalid connection availability")
+    levels = (1, 5, 10, 20)
+    routes = ("short", "lexical", "balanced", "broad")
+    cases = Counter()
+    streams = defaultdict(dict)
+    active = set()
+    accepted = reused = closed = before_error = overlapping = after_error = 0
+    blocks = (0, 0, *levels)  # Two 80-query warmup blocks, then one per level.
+    in_order = True
+    for row in rows:
+        _validate_connection(row)
+        item = row["connection"]
+        workers, route = item["workers"], item["route"]
+        if (type(workers) is not int or workers not in (0, *levels)
+                or (workers == 0 and route is not None) or (workers and route not in routes)):
+            raise ValueError("Invalid connection workload")
+        cases[workers, route] += 1
+        block = (row["id"] - 1) // 80
+        in_order &= block < len(blocks) and workers == blocks[block]
+        key, number = item["id"], item["request_no"]
+        if key is None:
+            continue
+        if number in streams[key]:
+            raise ValueError("Duplicate connection request")
+        streams[key][number] = row
+        accepted += 1
+        reused += int(number > 1)
+        close = item["pool_close"]
+        if close is None:
+            continue
+        closed += 1
+        if close["state"] == "ACTIVE":
+            active.add(row["id"])
+            failed = item["headers_failed_ns"]
+            if failed is not None:
+                if close["end_ns"] < failed:
+                    before_error += 1
+                elif failed < close["start_ns"]:
+                    after_error += 1
+                else:
+                    overlapping += 1
+    previous = {}
+    for requests in streams.values():
+        numbers = sorted(requests)
+        for first, second in zip(numbers, numbers[1:]):
+            a, b = requests[first]["connection"], requests[second]["connection"]
+            if a["pool_close"] is not None or a["send_ns"] > b["send_ns"]:
+                raise ValueError("Inconsistent connection lifetime")
+            if second == first + 1:
+                previous[requests[second]["id"]] = requests[first]["id"]
+    expected = Counter({(n, r): 20 for n in levels for r in routes})
+    expected[0, None] = 160
+    return {"available": available, "accepted": accepted, "connections": len(streams),
+            "reused": reused, "pool_closes": closed, "active_pool_closes": len(active),
+            "active_close_before_header_error": before_error,
+            "active_close_overlaps_header_error": overlapping,
+            "active_close_after_header_error": after_error,
+            "complete": (available and accepted == len(rows) and not active
+                         and in_order and cases == expected)}, active, previous
 
 
 def _match_point_calls(operation, expected, client, logged):
@@ -155,9 +254,12 @@ def _correlate(family, traces, groups, server, operations):
         fields = {"schema", "mode", "collection", "overflow", "queries", "upserts"}
         if isinstance(trace, dict) and trace.get("schema") == 5 and family == "mixed":
             fields.update(op + "s" for op in JOURNAL_COUNTS)
+        if isinstance(trace, dict) and trace.get("schema") == 6 and family == "retrieval":
+            fields.add("connection_trace_available")
         if (not isinstance(trace, dict) or set(trace) != fields
-                or type(trace["schema"]) is not int or trace["schema"] not in (3, 4, 5)
+                or type(trace["schema"]) is not int or trace["schema"] not in (3, 4, 5, 6)
                 or (trace["schema"] == 5 and family != "mixed")
+                or (trace["schema"] == 6 and family != "retrieval")
                 or (schema is not None and trace["schema"] != schema)
                 or trace.get("mode") not in MODES[family] or trace["mode"] in modes
                 or not isinstance(trace.get("collection"), str)
@@ -172,8 +274,12 @@ def _correlate(family, traces, groups, server, operations):
         seen = groups.get(name, {}).get("query_count", 0)
         matched = failed = conflicts = stage_failures = 0
         examples = []
+        active = set()
         for i, row in enumerate(rows, 1):
-            _validate_observation(row, i)
+            _validate_observation(row, i, connection=schema == 6)
+        if schema == 6:
+            connection_stats, active, previous = _connection_summary(rows, trace["connection_trace_available"])
+        for i, row in enumerate(rows, 1):
             response = server.get((name, i))
             matched += int(response is not None)
             mismatch = response is not None and row["status"] not in (None, response["status"])
@@ -181,8 +287,12 @@ def _correlate(family, traces, groups, server, operations):
             problem = row["error"] is not None or row["status"] != 200
             failed += int(problem)
             stage_failures += int(bool(row["stage_errors"]))
-            if (problem or row["stage_errors"] or mismatch or response is None) and len(examples) < 32:
-                examples.append({"client": row, "server": response})
+            exceptional = problem or row["stage_errors"] or mismatch or response is None or i in active
+            if exceptional and len(examples) < 32:
+                example = {"client": row, "server": response}
+                if schema == 6:
+                    example["previous_query_id"] = previous.get(i)
+                examples.append(example)
         results.append({
             "mode": trace["mode"], "collection": name, "client_queries": len(rows),
             "server_queries": seen, "matched": matched, "client_only": len(rows) - matched,
@@ -194,6 +304,9 @@ def _correlate(family, traces, groups, server, operations):
                          and not trace["overflow"] and not conflicts and not failed and not stage_failures),
         })
         expected = {"upsert": UPSERT_COUNTS[family]}
+        if schema == 6:
+            results[-1]["connections"] = connection_stats
+            results[-1]["complete"] &= connection_stats["complete"]
         if schema == 5:
             expected.update(JOURNAL_COUNTS)
         for op, count in expected.items():
@@ -207,7 +320,7 @@ def _correlate(family, traces, groups, server, operations):
                 results[-1][op + "_correlation"] = match
                 results[-1]["complete"] &= match["complete"]
     observed = set(groups)
-    if schema in (4, 5):
+    if schema in (4, 5, 6):
         for table in operations.values():
             observed.update(table)
     verified = (modes == set(MODES[family]) and collections == observed

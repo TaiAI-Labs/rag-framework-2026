@@ -1,5 +1,5 @@
 """Bounded HTTP observations for the two isolated synthetic Qdrant diagnostics."""
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import json
 import os
 from pathlib import Path
@@ -51,13 +51,17 @@ def _error_fields(exc):
 class QueryTrace:
     """One middleware per disposable client. Keep no body, original headers or exception text."""
 
-    def __init__(self, family, mode, collection, *, correlate_upserts=False, correlate_journal=False):
+    def __init__(self, family, mode, collection, *, correlate_upserts=False, correlate_journal=False,
+                 connections=None):
         if (family not in MODES or mode not in MODES[family]
                 or not re.fullmatch(PREFIXES[family] + r"[0-9a-f]{32}", collection)):
             raise ValueError("Invalid synthetic collection or mode")
         self._points = f"/collections/{collection}/points".encode("ascii")
         self._path = self._points + b"/query"
         self._lock = threading.Lock()
+        if connections is not None and (family != "retrieval" or not correlate_upserts):
+            raise ValueError("Connection tracing requires the retrieval upsert diagnostic")
+        self._connections = connections
         self.report = {"schema": 3, "mode": mode, "collection": collection,
                        "upserts": {"attempts": 0, "failures": 0, "examples": []},
                        "queries": [], "overflow": False}
@@ -138,6 +142,8 @@ class QueryTrace:
                 self.report["overflow"] = True
             else:
                 row = self._observation(len(rows) + 1)
+                if self._connections is not None:
+                    row["connection"] = self._connections.observation()
                 rows.append(row)
         if full:
             return send(request)
@@ -145,6 +151,8 @@ class QueryTrace:
 
     def _send_observed(self, request, send, row, prefix):
         def observe(event, info):
+            if "connection" in row:
+                self._connections.observe(event, info, row["connection"])
             if event == "connection.connect_tcp.started":
                 row["connect_started"] = True
             stage, _, kind = event.rpartition(".")
@@ -191,12 +199,18 @@ def trace_queries(client, collection, mode):
             or os.getenv("QDRANT_API_KEY") or os.getenv("QDRANT_URL")
             or os.getenv("QDRANT_TEST_URL") != URL or client.http.client.host != URL):
         raise RuntimeError("Query tracing requires isolated credential-free CI")
-    trace = QueryTrace(family, mode, collection, correlate_upserts=True, correlate_journal=family == "mixed")
+    connections = None
+    if os.getenv("RAG_BENCHMARK_CONNECTION_TRACE") == "1":
+        from scripts.qdrant_connection_trace import ConnectionTrace
+        connections = ConnectionTrace()
+    trace = QueryTrace(family, mode, collection, correlate_upserts=True, correlate_journal=family == "mixed",
+                       connections=connections)
     api = client.http.client
     previous = api.middleware
-    api.add_middleware(trace)
     try:
-        yield
+        with connections.watch(api, trace.report) if connections is not None else nullcontext():
+            api.add_middleware(trace)
+            yield
     finally:
         api.middleware = previous
         try:

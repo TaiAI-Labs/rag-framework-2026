@@ -5,9 +5,12 @@ on:
     paths:
       - ".github/workflows/qdrant-retrieval-transport.yml"
       - "scripts/qdrant_retrieval_probe.sh"
+      - "scripts/qdrant_connection_trace.py"
+      - "scripts/benchmark_retrieval_load.py"
       - "scripts/qdrant_server_query_summary.py"
       - "scripts/qdrant_query_trace.py"
       - "tests/test_qdrant_query_trace.py"
+      - "tests/test_qdrant_connection_trace.py"
       - "tests/test_qdrant_server_query_summary.py"
   workflow_dispatch:
     inputs:
@@ -63,7 +66,7 @@ jobs:
       - name: Verify transport experiment isolation
         run: python -m pytest -q tests/test_qdrant_transport_diagnostics.py
       - name: Verify access-log aggregation and synthetic query matching
-        run: python -m pytest -q tests/test_qdrant_server_query_summary.py tests/test_qdrant_query_trace.py
+        run: python -m pytest -q tests/test_qdrant_server_query_summary.py tests/test_qdrant_query_trace.py tests/test_qdrant_connection_trace.py
       - name: Exact 10k retrieval workload with bounded resource sampling
         env:
           RAG_BENCHMARK_QDRANT_TRANSPORT: ${{ matrix.transport }}

@@ -61,12 +61,20 @@ def run_level(retriever, cases, workers, *, capture=None):
         ids = [d.metadata["source"] for d in docs]
         valid = 0 < len(docs) <= 5 and all(d.metadata["group"] == group for d in docs)
         return elapsed, target in ids, valid, plan_hybrid(question, 5).route, ids if capture is not None else None
+    run = query
+    if os.getenv("RAG_BENCHMARK_CONNECTION_TRACE") == "1":
+        from scripts.qdrant_connection_trace import measured_case
+
+        def run(case):
+            with measured_case(workers, plan_hybrid(case[0], 5).route):
+                return query(case)
+
     # One warmup per query outside measurement; repeat the same workload at each level.
     # The existing query-vector LRU is warm for both engines.
     wall = time.perf_counter()
     cpu = time.process_time()
     with ThreadPoolExecutor(max_workers=workers) as executor:
-        rows = list(executor.map(query, cases))
+        rows = list(executor.map(run, cases))
     seconds = time.perf_counter() - wall
     if capture is not None:
         capture([r[4] for r in rows])
