@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import tempfile
 import threading
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
 import time
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -15,6 +15,7 @@ import uuid
 import numpy as np
 
 from scripts.benchmark_retrieval_load import require_ci
+from scripts.qdrant_connection_trace import mixed_case
 from scripts.qdrant_query_trace import trace_queries
 from scripts.qdrant_transport_diagnostics import benchmark_transport, error_summary, transport_metadata
 from src.core.embeddings import DocumentCachedEmbeddings, QueryCachedEmbeddings
@@ -183,7 +184,7 @@ def run(size, mode, cycles=1, readers_per_cycle=80, workers=4, failure_report=No
         cycle_errors = []
         failure_guard = threading.Lock()
         try:
-            observers.enter_context(trace_queries(client, collection_name, mode))
+            connections = observers.enter_context(trace_queries(client, collection_name, mode))
             start = time.perf_counter()
             rag.add_texts([f"Tai lieu nghien cuu ma {i}" for i in range(size)],
                           [{"source": f"base-{i}", "group": "base"} for i in range(size)])
@@ -194,12 +195,13 @@ def run(size, mode, cycles=1, readers_per_cycle=80, workers=4, failure_report=No
             rag._index_lock = lock
             phases = instrument_writer(rag)
             path = Path(tmp)/"mutable.txt"
-            def read(i):
+            def read(i, index=0):
                 start = time.perf_counter()
                 source = f"base-{i % size}"
                 try:
-                    docs = rag.retrieve(f"Tai lieu nghien cuu ma {i % size}", k=5,
-                                        filter={"source": source})
+                    with mixed_case(cycle_index, "reader", index) if connections else nullcontext():
+                        docs = rag.retrieve(f"Tai lieu nghien cuu ma {i % size}", k=5,
+                                            filter={"source": source})
                 except Exception as exc:
                     with failure_guard:
                         if len(failures) < 32:
@@ -216,14 +218,16 @@ def run(size, mode, cycles=1, readers_per_cycle=80, workers=4, failure_report=No
                     start = time.perf_counter()
                     path.write_text(f"Tai lieu cap nhat version {version}", encoding="utf-8")
                     rag.add_files({"mutable.txt": path}, source_root="mixed")
-                    docs = rag.retrieve("Tai lieu cap nhat", k=5, filter={"source": "mixed/mutable.txt"})
+                    with mixed_case(cycle, "upsert_check", version % 3) if connections else nullcontext():
+                        docs = rag.retrieve("Tai lieu cap nhat", k=5, filter={"source": "mixed/mutable.txt"})
                     if len(docs) != 1 or f"version {version}" not in docs[0].page_content:
                         raise RuntimeError("Stale or duplicate committed version")
                     timings.append((time.perf_counter()-start)*1000)
                 if rag.delete_documents({"source": "mixed/mutable.txt"}) != 1:
                     raise RuntimeError("Delete mismatch")
-                if rag.retrieve("Tai lieu cap nhat", k=5, filter={"source": "mixed/mutable.txt"}):
-                    raise RuntimeError("Deleted document still visible")
+                with mixed_case(cycle, "delete_check", 0) if connections else nullcontext():
+                    if rag.retrieve("Tai lieu cap nhat", k=5, filter={"source": "mixed/mutable.txt"}):
+                        raise RuntimeError("Deleted document still visible")
                 return timings
 
             start = time.perf_counter()
@@ -241,7 +245,7 @@ def run(size, mode, cycles=1, readers_per_cycle=80, workers=4, failure_report=No
                         return read(cycle*7919)
                     writer = pool.submit(start_write)
                     readers = [pool.submit(first_read)]
-                    readers.extend(pool.submit(read, (cycle*readers_per_cycle+i)*7919)
+                    readers.extend(pool.submit(read, (cycle*readers_per_cycle+i)*7919, i)
                                    for i in range(1, readers_per_cycle))
                     cycle_reads, cycle_writes = settle_cycle(readers, writer, cycle_errors)
                     reads.extend(cycle_reads)

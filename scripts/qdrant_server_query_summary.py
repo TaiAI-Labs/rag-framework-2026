@@ -5,13 +5,14 @@ persist raw logs, payloads, environment values or arbitrary headers.
 """
 import argparse
 from collections import Counter, defaultdict
+from datetime import datetime, timezone
 from itertools import islice
 import json
 import math
 import re
 import sys
 
-from scripts.qdrant_connection_trace import MAX_CONNECTIONS
+from scripts.qdrant_connection_trace import MAX_CONNECTIONS, MAX_MIXED_CONNECTIONS
 from scripts.qdrant_query_trace import (
     COUNTS, ERRORS, JOURNAL_COUNTS, MAX_POINT_CALLS, MAX_POINT_ERRORS, MAX_QUERIES,
     MAX_STAGE_ERRORS, MAX_TRACE_BYTES, MODES, PREFIXES, STAGES, UPSERT_COUNTS, trace_path,
@@ -22,6 +23,8 @@ MAX_BYTES = 64 * 1024 * 1024
 MAX_LINE = 16_384
 MAX_GROUPS = 16
 SLOW_SECONDS = 5.0
+MIXED_TASKS = {"reader": 80, "upsert_check": 3, "delete_check": 1}
+MIXED_CYCLES = 5
 ACCESS = (
     rb'(?P<time>\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z)'
     rb'\s+INFO\s+actix_web::middleware::logger:.*?'
@@ -136,10 +139,12 @@ def _valid_elapsed_ns(value):
     return type(value) is int and 0 <= value < 10**14
 
 
-def _validate_connection(row):
+def _validate_connection(row, *, mixed):
     item = row["connection"]
-    if not isinstance(item, dict) or set(item) != {
-            "workers", "route", "id", "request_no", "send_ns", "headers_failed_ns", "pool_close"}:
+    fields = {"id", "request_no", "send_ns", "headers_failed_ns", "pool_close"}
+    fields.update(("cycle", "role", "index", "headers_start_ns", "body_complete_ns")
+                  if mixed else ("workers", "route"))
+    if not isinstance(item, dict) or set(item) != fields:
         raise ValueError("Invalid connection observation")
     failed = item["headers_failed_ns"]
     header_error = any(e["stage"] == "http11.receive_response_headers" for e in row["stage_errors"])
@@ -147,12 +152,22 @@ def _validate_connection(row):
         raise ValueError("Invalid connection failure timing")
     key, number, sent = item["id"], item["request_no"], item["send_ns"]
     close = item["pool_close"]
+    if mixed:
+        start, done = item["headers_start_ns"], item["body_complete_ns"]
+        if ((start is None) != (row["headers_start_us"] is None)
+                or (start is not None and not _valid_elapsed_ns(start))
+                or (failed is not None and (start is None or failed < start))
+                or (done is not None and (not _valid_elapsed_ns(done) or start is None or done < start
+                                          or failed is not None or row["headers_wait_us"] is None))):
+            raise ValueError("Invalid connection response timing")
     if key is None and number is None and sent is None and close is None:
         return  # No accepted send, e.g. a failed TCP connection.
-    if (type(key) is not int or not 1 <= key <= MAX_CONNECTIONS
-            or type(number) is not int or not 1 <= number <= MAX_CONNECTIONS
+    limit = MAX_MIXED_CONNECTIONS if mixed else MAX_CONNECTIONS
+    if (type(key) is not int or not 1 <= key <= limit
+            or type(number) is not int or not 1 <= number <= limit
             or row["connect_started"] != (number == 1)
-            or not _valid_elapsed_ns(sent) or (header_error and failed < sent)):
+            or not _valid_elapsed_ns(sent) or (header_error and failed < sent)
+            or (mixed and start is not None and start < sent)):
         raise ValueError("Invalid connection request")
     if close is not None and (
             not isinstance(close, dict) or set(close) != {"state", "start_ns", "end_ns"}
@@ -163,20 +178,37 @@ def _validate_connection(row):
         raise ValueError("Invalid connection close")
 
 
-def _connection_summary(rows, available):
-    """Check v6 before copying examples. Concurrent requests may be dispatched out of ID order."""
-    if type(available) is not bool:
-        raise ValueError("Invalid connection availability")
+def _workload_complete(rows, mixed):
+    """Match caller labels rather than inferring the reader index from HTTP order."""
+    if mixed:
+        expected = {(cycle, role, i) for cycle in range(MIXED_CYCLES)
+                    for role, size in MIXED_TASKS.items() for i in range(size)}
+        per_cycle = sum(MIXED_TASKS.values())
+        seen = set()
+        writer_checks = []
+        for row in rows:
+            item = row["connection"]
+            cycle, role, index = item["cycle"], item["role"], item["index"]
+            if cycle is None and role is None and index is None:
+                continue  # An unlabelled call prevents full coverage.
+            task = cycle, role, index
+            if (type(cycle) is not int or type(role) is not str or type(index) is not int
+                    or task not in expected or task in seen):
+                raise ValueError("Invalid mixed connection workload")
+            seen.add(task)
+            if role != "reader":
+                writer_checks.append((role, index))
+        sequence = [("upsert_check", i) for i in range(3)] + [("delete_check", 0)]
+        return (seen == expected and len(rows) == len(expected) and writer_checks == sequence * MIXED_CYCLES
+                and all(row["connection"]["cycle"] == i // per_cycle
+                        and row["connection"]["body_complete_ns"] is not None
+                        for i, row in enumerate(rows)))
     levels = (1, 5, 10, 20)
     routes = ("short", "lexical", "balanced", "broad")
     cases = Counter()
-    streams = defaultdict(dict)
-    active = set()
-    accepted = reused = closed = before_error = overlapping = after_error = 0
     blocks = (0, 0, *levels)  # Two 80-query warmup blocks, then one per level.
     in_order = True
     for row in rows:
-        _validate_connection(row)
         item = row["connection"]
         workers, route = item["workers"], item["route"]
         if (type(workers) is not int or workers not in (0, *levels)
@@ -185,6 +217,21 @@ def _connection_summary(rows, available):
         cases[workers, route] += 1
         block = (row["id"] - 1) // 80
         in_order &= block < len(blocks) and workers == blocks[block]
+    expected_cases = Counter({(n, r): 20 for n in levels for r in routes})
+    expected_cases[0, None] = 160
+    return in_order and cases == expected_cases
+
+
+def _connection_summary(rows, available, *, mixed=False):
+    """Validate connection lifetimes before copying any example."""
+    if type(available) is not bool:
+        raise ValueError("Invalid connection availability")
+    streams = defaultdict(dict)
+    active = set()
+    accepted = reused = closed = before_error = overlapping = after_error = 0
+    for row in rows:
+        _validate_connection(row, mixed=mixed)
+        item = row["connection"]
         key, number = item["id"], item["request_no"]
         if key is None:
             continue
@@ -207,6 +254,7 @@ def _connection_summary(rows, available):
                     after_error += 1
                 else:
                     overlapping += 1
+    covered = _workload_complete(rows, mixed)
     previous = {}
     for requests in streams.values():
         numbers = sorted(requests)
@@ -214,17 +262,27 @@ def _connection_summary(rows, available):
             a, b = requests[first]["connection"], requests[second]["connection"]
             if a["pool_close"] is not None or a["send_ns"] > b["send_ns"]:
                 raise ValueError("Inconsistent connection lifetime")
+            if mixed and (a["headers_failed_ns"] is not None or
+                          (a["body_complete_ns"] is not None and a["body_complete_ns"] > b["send_ns"])):
+                raise ValueError("Inconsistent mixed connection lifetime")
             if second == first + 1:
                 previous[requests[second]["id"]] = requests[first]["id"]
-    expected = Counter({(n, r): 20 for n in levels for r in routes})
-    expected[0, None] = 160
     return {"available": available, "accepted": accepted, "connections": len(streams),
             "reused": reused, "pool_closes": closed, "active_pool_closes": len(active),
             "active_close_before_header_error": before_error,
             "active_close_overlaps_header_error": overlapping,
             "active_close_after_header_error": after_error,
-            "complete": (available and accepted == len(rows) and not active
-                         and in_order and cases == expected)}, active, previous
+            "complete": (available and accepted == len(rows) and not active and covered)}, active, previous
+
+
+def _header_log_offset(row, response):
+    """Approximate client header end minus server log time. Host clocks may differ."""
+    if response is None or row["headers_wait_us"] is None:
+        return None
+    logged = datetime.fromisoformat(response["logged_utc"].replace("Z", "+00:00"))
+    delta = logged - datetime(1970, 1, 1, tzinfo=timezone.utc)
+    logged_us = (delta.days * 86400 + delta.seconds) * 1_000_000 + delta.microseconds
+    return row["started_unix_us"] + row["headers_start_us"] + row["headers_wait_us"] - logged_us
 
 
 def _match_point_calls(operation, expected, client, logged):
@@ -252,13 +310,13 @@ def _correlate(family, traces, groups, server, operations):
     schema = None
     for trace in traces:
         fields = {"schema", "mode", "collection", "overflow", "queries", "upserts"}
-        if isinstance(trace, dict) and trace.get("schema") == 5 and family == "mixed":
+        if isinstance(trace, dict) and trace.get("schema") in (5, 7) and family == "mixed":
             fields.update(op + "s" for op in JOURNAL_COUNTS)
-        if isinstance(trace, dict) and trace.get("schema") == 6 and family == "retrieval":
+        if isinstance(trace, dict) and trace.get("schema") in (6, 7):
             fields.add("connection_trace_available")
         if (not isinstance(trace, dict) or set(trace) != fields
-                or type(trace["schema"]) is not int or trace["schema"] not in (3, 4, 5, 6)
-                or (trace["schema"] == 5 and family != "mixed")
+                or type(trace["schema"]) is not int or trace["schema"] not in (3, 4, 5, 6, 7)
+                or (trace["schema"] in (5, 7) and family != "mixed")
                 or (trace["schema"] == 6 and family != "retrieval")
                 or (schema is not None and trace["schema"] != schema)
                 or trace.get("mode") not in MODES[family] or trace["mode"] in modes
@@ -276,9 +334,10 @@ def _correlate(family, traces, groups, server, operations):
         examples = []
         active = set()
         for i, row in enumerate(rows, 1):
-            _validate_observation(row, i, connection=schema == 6)
-        if schema == 6:
-            connection_stats, active, previous = _connection_summary(rows, trace["connection_trace_available"])
+            _validate_observation(row, i, connection=schema in (6, 7))
+        if schema in (6, 7):
+            connection_stats, active, previous = _connection_summary(
+                rows, trace["connection_trace_available"], mixed=schema == 7)
         for i, row in enumerate(rows, 1):
             response = server.get((name, i))
             matched += int(response is not None)
@@ -290,8 +349,14 @@ def _correlate(family, traces, groups, server, operations):
             exceptional = problem or row["stage_errors"] or mismatch or response is None or i in active
             if exceptional and len(examples) < 32:
                 example = {"client": row, "server": response}
-                if schema == 6:
+                if schema in (6, 7):
                     example["previous_query_id"] = previous.get(i)
+                if schema == 7:
+                    prev = previous.get(i)
+                    done = rows[prev - 1]["connection"]["body_complete_ns"] if prev else None
+                    example["previous_body_to_send_ns"] = (
+                        row["connection"]["send_ns"] - done if done is not None else None)
+                    example["approx_header_end_minus_log_us"] = _header_log_offset(row, response)
                 examples.append(example)
         results.append({
             "mode": trace["mode"], "collection": name, "client_queries": len(rows),
@@ -304,10 +369,10 @@ def _correlate(family, traces, groups, server, operations):
                          and not trace["overflow"] and not conflicts and not failed and not stage_failures),
         })
         expected = {"upsert": UPSERT_COUNTS[family]}
-        if schema == 6:
+        if schema in (6, 7):
             results[-1]["connections"] = connection_stats
             results[-1]["complete"] &= connection_stats["complete"]
-        if schema == 5:
+        if schema in (5, 7):
             expected.update(JOURNAL_COUNTS)
         for op, count in expected.items():
             calls = trace[op + "s"]
@@ -317,10 +382,14 @@ def _correlate(family, traces, groups, server, operations):
                 results[-1]["complete"] &= not calls["failures"]
             else:
                 match = _match_point_calls(op, count, calls, operations[op].get(name, {}))
+                if schema == 7:
+                    for sample in match["examples"]:
+                        sample["approx_header_end_minus_log_us"] = _header_log_offset(
+                            sample["client"], sample["server"])
                 results[-1][op + "_correlation"] = match
                 results[-1]["complete"] &= match["complete"]
     observed = set(groups)
-    if schema in (4, 5, 6):
+    if schema in (4, 5, 6, 7):
         for table in operations.values():
             observed.update(table)
     verified = (modes == set(MODES[family]) and collections == observed
@@ -337,12 +406,12 @@ def summarize(stream, *, max_lines=MAX_LINES, max_bytes=MAX_BYTES, family="mixed
     prefix = PREFIXES[family].encode("ascii")
     endpoints = {"query": (b"POST", QUERY_PATH)}
     if traces is not None:
-        # Bound generators too. Only v5 interprets POST point reads and deletes.
+        # Bound generators too. Only journal-aware traces interpret point reads and deletes.
         traces = list(islice(traces, len(MODES[family]) + 1))
         if len(traces) > len(MODES[family]):
             raise ValueError("Too many client traces")
         endpoints["upsert"] = (b"PUT", PARAMETERS)
-        if family == "mixed" and any(isinstance(t, dict) and t.get("schema") == 5 for t in traces):
+        if family == "mixed" and any(isinstance(t, dict) and t.get("schema") in (5, 7) for t in traces):
             endpoints.update(retrieve=(b"POST", PARAMETERS), delete=(b"POST", b"/delete" + PARAMETERS))
     patterns = {op: (re.compile(TARGET % (method, prefix, suffix)), re.compile(ACCESS % (method, prefix, suffix)))
                 for op, (method, suffix) in endpoints.items()}

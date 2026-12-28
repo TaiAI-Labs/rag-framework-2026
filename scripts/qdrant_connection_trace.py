@@ -1,4 +1,4 @@
-"""Per-client HTTP/1.1 observations for the isolated 10k Qdrant probe."""
+"""Per-client HTTP/1.1 observations for the two isolated Qdrant probes."""
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 from functools import partial
@@ -10,7 +10,9 @@ from weakref import WeakKeyDictionary
 
 # Warmup requests do not run inside a measured case.
 _CASE = ContextVar("retrieval_case", default=(0, None))
+_MIXED_CASE = ContextVar("mixed_case", default=(None, None, None))
 MAX_CONNECTIONS = 1024  # 480 queries, 157 writes and collection administration.
+MAX_MIXED_CONNECTIONS = 4096  # Also count connections closed during the 100k ingest.
 
 
 @contextmanager
@@ -22,6 +24,16 @@ def measured_case(workers, route):
         _CASE.reset(token)
 
 
+@contextmanager
+def mixed_case(cycle, role, index):
+    """Bind the actual submitted task to a query, independent of its send order."""
+    token = _MIXED_CASE.set((cycle, role, index))
+    try:
+        yield
+    finally:
+        _MIXED_CASE.reset(token)
+
+
 class ConnectionTrace:
     """Track accepted sends and pool-initiated closes in one disposable sync client.
 
@@ -30,7 +42,8 @@ class ConnectionTrace:
     like a competing pool close. Never read a socket or retain a request.
     """
 
-    def __init__(self):
+    def __init__(self, *, mixed=False):
+        self.mixed = mixed
         self._start = time.perf_counter_ns()
         self._lock = threading.Lock()
         self._ids = WeakKeyDictionary()
@@ -47,7 +60,7 @@ class ConnectionTrace:
         # Python address is recycled. IDs are local to one collection.
         with self._lock:
             if outer not in self._ids:
-                if self._count >= MAX_CONNECTIONS:
+                if self._count >= (MAX_MIXED_CONNECTIONS if self.mixed else MAX_CONNECTIONS):
                     self.available = False
                     return None
                 self._count += 1
@@ -55,12 +68,22 @@ class ConnectionTrace:
             return self._ids[outer]
 
     @staticmethod
-    def observation():
+    def observation(*, mixed=False):
+        fields = {"id": None, "request_no": None, "send_ns": None,
+                  "headers_failed_ns": None, "pool_close": None}
+        if mixed:
+            cycle, role, index = _MIXED_CASE.get()
+            return {**fields, "cycle": cycle, "role": role, "index": index,
+                    "headers_start_ns": None, "body_complete_ns": None}
         workers, route = _CASE.get()
-        return {"workers": workers, "route": route, "id": None, "request_no": None,
-                "send_ns": None, "headers_failed_ns": None, "pool_close": None}
+        return {**fields, "workers": workers, "route": route}
 
     def observe(self, event, info, item):
+        if self.mixed:
+            if event == "http11.receive_response_headers.started":
+                item["headers_start_ns"] = self._now()
+            elif event == "http11.receive_response_body.complete":
+                item["body_complete_ns"] = self._now()
         if event == "http11.receive_response_headers.failed":
             item["headers_failed_ns"] = self._now()
         if event != "http11.send_request_headers.started" or not self.available:
@@ -110,7 +133,7 @@ class ConnectionTrace:
         import httpcore
         import httpx
 
-        report.update(schema=6, connection_trace_available=False)
+        report.update(schema=7 if self.mixed else 6, connection_trace_available=False)
         select_transport = getattr(api._client, "_transport_for_url", None)
         transport = select_transport(httpx.URL(api.host)) if select_transport else None
         pool = getattr(transport, "_pool", None)

@@ -138,7 +138,9 @@ worker count, route and pool close timing of each query. Check the
 [connection diagnostic](qdrant-retrieval-transport-diagnostic.md) for
 interpretation, coverage limits and the local 20-worker reproduction.
 
-The mixed diagnostic writes v5 traces. It also pairs POSTs to the exact
+The [mixed diagnostic](qdrant-optimization-transport-diagnostic.md) writes
+v7 traces with cycle, task, connection and header timing for each query.
+It preserves the v5 matching of POSTs to the exact
 points and points/delete endpoints, using separate `rag-retrieve/<id>`
 and `rag-delete/<id>` sequences. This covers reading old points by ID and
 deleting points during normal operation or rollback. Scroll, count and
@@ -171,7 +173,7 @@ means it could produce a summary. A server HTTP 200 cannot prove receipt by
 the client. A missing log line cannot prove the server received nothing.
 Keep the benchmark result and production approval separate from this check.
 
-Run `python -m pytest -q tests/test_qdrant_query_trace.py tests/test_qdrant_connection_trace.py tests/test_qdrant_server_query_summary.py`
+Run `python -m pytest -q tests/test_qdrant_query_trace.py tests/test_qdrant_connection_trace.py tests/test_qdrant_mixed_connection_trace.py tests/test_qdrant_server_query_summary.py`
 for the offline checks. The probes pipe isolated access logs directly to
 `python -m scripts.qdrant_server_query_summary --family retrieval --correlate`
 or the corresponding `--family mixed` invocation. Omit `--correlate` for

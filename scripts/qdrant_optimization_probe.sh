@@ -28,7 +28,8 @@ trap stop_sampler EXIT
 printf '%s\n' "$RAG_BENCHMARK_QDRANT_TRANSPORT" > "$out/transport.txt"
 started=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)
 set +e
-RAG_BENCHMARK_QUERY_TRACE=mixed python -m scripts.benchmark_mixed_read_write --documents 100000 --optimization-ab --cycles 5 --workers 8 --readers-per-cycle 80 --out "$out/benchmark.json"
+RAG_BENCHMARK_QUERY_TRACE=mixed RAG_BENCHMARK_CONNECTION_TRACE=mixed \
+  python -m scripts.benchmark_mixed_read_write --documents 100000 --optimization-ab --cycles 5 --workers 8 --readers-per-cycle 80 --out "$out/benchmark.json"
 status=$?
 set -e
 printf '%s\n' "$status" > "$out/exit-status.txt"

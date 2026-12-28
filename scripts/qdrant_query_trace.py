@@ -59,8 +59,9 @@ class QueryTrace:
         self._points = f"/collections/{collection}/points".encode("ascii")
         self._path = self._points + b"/query"
         self._lock = threading.Lock()
-        if connections is not None and (family != "retrieval" or not correlate_upserts):
-            raise ValueError("Connection tracing requires the retrieval upsert diagnostic")
+        if connections is not None and (not correlate_upserts or connections.mixed != (family == "mixed")
+                                        or (connections.mixed and not correlate_journal)):
+            raise ValueError("Connection tracing requires the matching retrieval or mixed diagnostic")
         self._connections = connections
         self.report = {"schema": 3, "mode": mode, "collection": collection,
                        "upserts": {"attempts": 0, "failures": 0, "examples": []},
@@ -128,7 +129,7 @@ class QueryTrace:
         path = request.url.raw_path.partition(b"?")[0]
         if request.method == "PUT" and path == self._points:
             return self._send_point_call(request, send, "upsert")
-        if self.report["schema"] == 5 and request.method == "POST":
+        if self.report["schema"] in (5, 7) and request.method == "POST":
             if path == self._points:
                 return self._send_point_call(request, send, "retrieve")
             if path == self._points + b"/delete":
@@ -143,7 +144,7 @@ class QueryTrace:
             else:
                 row = self._observation(len(rows) + 1)
                 if self._connections is not None:
-                    row["connection"] = self._connections.observation()
+                    row["connection"] = self._connections.observation(mixed=self._connections.mixed)
                 rows.append(row)
         if full:
             return send(request)
@@ -200,9 +201,10 @@ def trace_queries(client, collection, mode):
             or os.getenv("QDRANT_TEST_URL") != URL or client.http.client.host != URL):
         raise RuntimeError("Query tracing requires isolated credential-free CI")
     connections = None
-    if os.getenv("RAG_BENCHMARK_CONNECTION_TRACE") == "1":
+    option = os.getenv("RAG_BENCHMARK_CONNECTION_TRACE")
+    if option in ("1", "mixed"):
         from scripts.qdrant_connection_trace import ConnectionTrace
-        connections = ConnectionTrace()
+        connections = ConnectionTrace(mixed=option == "mixed")
     trace = QueryTrace(family, mode, collection, correlate_upserts=True, correlate_journal=family == "mixed",
                        connections=connections)
     api = client.http.client
@@ -210,7 +212,7 @@ def trace_queries(client, collection, mode):
     try:
         with connections.watch(api, trace.report) if connections is not None else nullcontext():
             api.add_middleware(trace)
-            yield
+            yield connections
     finally:
         api.middleware = previous
         try:
