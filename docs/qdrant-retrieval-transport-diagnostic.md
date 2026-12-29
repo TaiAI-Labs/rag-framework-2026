@@ -37,7 +37,7 @@ covers the default, `no_keepalive` and `retain` arms. A manual run can include
 Only the isolated retrieval probe sets both `RAG_BENCHMARK_QUERY_TRACE=retrieval`
 and `RAG_BENCHMARK_CONNECTION_TRACE=1`. Existing credential, host and synthetic
 collection checks still apply. The [mixed probe](qdrant-optimization-transport-diagnostic.md)
-uses v7 with its own opt-in and task labels. Archived v3, v4 and v5
+uses v8 with its own opt-in and task labels. Archived v3, v4 and v5
 traces retain their original validation rules. A report uses a single version.
 
 The observer targets the disposable client's synchronous HTTP/1.1 pool in
@@ -121,6 +121,11 @@ modes kept every target in the top five at all four worker levels.
 The two zero-idle observations show why a configured idle limit cannot
 establish whether an individual query opened a connection. This sample
 does not resolve the previous intermittent failures.
+
+[Run 52324621218](https://github.com/TaiAI-Labs/rag-framework-2026/actions/runs/52324621218)
+on `b2e9cef` matched another 5,760 queries and 1,884 upserts. The observer
+recorded one reused query on default, zero on `no_keepalive` and 1,878 on
+`retain`. No active pool close occurred in this sample. Keep issue #21 open.
 
 ## Historical evidence
 

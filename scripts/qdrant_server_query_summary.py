@@ -12,10 +12,13 @@ import math
 import re
 import sys
 
-from scripts.qdrant_connection_trace import MAX_CONNECTIONS, MAX_MIXED_CONNECTIONS
+from scripts.qdrant_connection_trace import (
+    FAILURE_STATES, MAX_CONNECTIONS, MAX_MIXED_CONNECTIONS, PEER_STAGES, PEER_STATES,
+)
 from scripts.qdrant_query_trace import (
-    COUNTS, ERRORS, JOURNAL_COUNTS, MAX_POINT_CALLS, MAX_POINT_ERRORS, MAX_QUERIES,
-    MAX_STAGE_ERRORS, MAX_TRACE_BYTES, MODES, PREFIXES, STAGES, UPSERT_COUNTS, trace_path,
+    CONNECTION_SCHEMAS, COUNTS, ERRORS, JOURNAL_COUNTS, JOURNAL_SCHEMAS, MAX_POINT_CALLS,
+    MAX_POINT_ERRORS, MAX_QUERIES, MAX_STAGE_ERRORS, MAX_TRACE_BYTES, MODES, PREFIXES,
+    STAGES, UPSERT_COUNTS, trace_path,
 )
 
 MAX_LINES = 250_000
@@ -75,7 +78,7 @@ def _validate_outcome(row):
         raise ValueError("Ambiguous client observation")
 
 
-def _validate_point_calls(calls, tagged, overflow):
+def _validate_point_calls(calls, tagged, overflow, *, peer=False):
     fields = {"attempts", "failures", "examples"}
     if tagged:
         fields.update(("connect_started", "with_stage_errors"))
@@ -101,7 +104,11 @@ def _validate_point_calls(calls, tagged, overflow):
         if tagged:
             if row["id"] > MAX_POINT_CALLS:
                 raise ValueError("Invalid client point call identifier")
-            _validate_observation(row, row["id"])
+            _validate_observation(row, row["id"], point_peer=peer)
+            if peer and row["headers_failed_peer"] is not None:
+                if (row["headers_failed_peer"] not in FAILURE_STATES
+                        or not any(e["stage"] == "http11.receive_response_headers" for e in row["stage_errors"])):
+                    raise ValueError("Invalid point failure peer sample")
         else:
             if set(row) != {"id", "elapsed_us", "status", "error", "errno"}:
                 raise ValueError("Invalid client point call failure")
@@ -111,11 +118,13 @@ def _validate_point_calls(calls, tagged, overflow):
         raise ValueError("Inconsistent client point call counters")
 
 
-def _validate_observation(row, expected_id, *, connection=False):
+def _validate_observation(row, expected_id, *, connection=False, point_peer=False):
     fields = {"id", "connect_started", "stage_errors", "error", "errno", "status", "elapsed_us",
               "started_unix_us", "headers_start_us", "headers_wait_us"}
     if connection:
         fields.add("connection")
+    if point_peer:
+        fields.add("headers_failed_peer")
     if (not isinstance(row, dict) or set(row) != fields
             or type(row["id"]) is not int or row["id"] != expected_id
             or type(row["connect_started"]) is not bool
@@ -139,11 +148,13 @@ def _valid_elapsed_ns(value):
     return type(value) is int and 0 <= value < 10**14
 
 
-def _validate_connection(row, *, mixed):
+def _validate_connection(row, *, mixed, peer):
     item = row["connection"]
     fields = {"id", "request_no", "send_ns", "headers_failed_ns", "pool_close"}
     fields.update(("cycle", "role", "index", "headers_start_ns", "body_complete_ns")
                   if mixed else ("workers", "route"))
+    if peer:
+        fields.update(("peer", "previous_point"))
     if not isinstance(item, dict) or set(item) != fields:
         raise ValueError("Invalid connection observation")
     failed = item["headers_failed_ns"]
@@ -222,15 +233,16 @@ def _workload_complete(rows, mixed):
     return in_order and cases == expected_cases
 
 
-def _connection_summary(rows, available, *, mixed=False):
+def _connection_summary(rows, available, schema):
     """Validate connection lifetimes before copying any example."""
+    mixed = schema in JOURNAL_SCHEMAS
     if type(available) is not bool:
         raise ValueError("Invalid connection availability")
     streams = defaultdict(dict)
     active = set()
     accepted = reused = closed = before_error = overlapping = after_error = 0
     for row in rows:
-        _validate_connection(row, mixed=mixed)
+        _validate_connection(row, mixed=mixed, peer=schema == 8)
         item = row["connection"]
         key, number = item["id"], item["request_no"]
         if key is None:
@@ -267,12 +279,65 @@ def _connection_summary(rows, available, *, mixed=False):
                 raise ValueError("Inconsistent mixed connection lifetime")
             if second == first + 1:
                 previous[requests[second]["id"]] = requests[first]["id"]
+            if schema == 8 and b["previous_point"] is not None and a["body_complete_ns"] is not None:
+                point = b["previous_point"]
+                if (not isinstance(point, dict) or not _valid_elapsed_ns(point.get("body_complete_ns"))
+                        or point["body_complete_ns"] < a["body_complete_ns"]):
+                    raise ValueError("Inconsistent previous point timing")
     return {"available": available, "accepted": accepted, "connections": len(streams),
             "reused": reused, "pool_closes": closed, "active_pool_closes": len(active),
             "active_close_before_header_error": before_error,
             "active_close_overlaps_header_error": overlapping,
             "active_close_after_header_error": after_error,
             "complete": (available and accepted == len(rows) and not active and covered)}, active, previous
+
+
+def _peer_summary(trace, previous):
+    """Validate v8 samples, including records outside the bounded example list."""
+    first = dict.fromkeys(PEER_STAGES, 0)
+    points = set()
+    signals = set()
+    reused = sampled = 0
+    for row in trace["queries"]:
+        item = row["connection"]
+        peer = item["peer"]
+        reuse = (item["request_no"] or 0) > 1
+        if not isinstance(peer, dict) or set(peer) != set(PEER_STAGES):
+            raise ValueError("Invalid peer sample")
+        complete = True
+        for stage in PEER_STAGES:
+            failure = stage == "headers_failed"
+            expected = item[stage + "_ns"] is not None and (reuse or (failure and item["id"] is not None))
+            value = peer[stage]
+            if value is None:
+                complete &= not expected
+            elif not expected or value not in (FAILURE_STATES if failure else PEER_STATES):
+                raise ValueError("Invalid peer event")
+            elif reuse and value != "clear":
+                signals.add(row["id"])
+        if reuse:
+            reused += 1
+            sampled += int(complete)
+            for stage in PEER_STAGES:
+                if peer[stage] == "read_hangup":
+                    first[stage] += 1
+                    break
+        point = item["previous_point"]
+        if point is None:
+            continue
+        if (not reuse or row["id"] in previous or not isinstance(point, dict)
+                or set(point) != {"operation", "id", "body_complete_ns"}
+                or point["operation"] not in ("upsert", *JOURNAL_COUNTS)
+                or type(point["id"]) is not int
+                or not 1 <= point["id"] <= min(MAX_POINT_CALLS, trace[point["operation"] + "s"]["attempts"])
+                or not _valid_elapsed_ns(point["body_complete_ns"])
+                or point["body_complete_ns"] > item["send_ns"]
+                or (point["operation"], point["id"]) in points):
+            raise ValueError("Invalid previous point")
+        points.add((point["operation"], point["id"]))
+    return {"reused": reused, "sampled": sampled, "missing": reused - sampled,
+            "with_signals": len(signals), "first_read_hangup": first, "previous_queries": len(previous),
+            "previous_points": len(points), "unknown_predecessors": reused - len(previous) - len(points)}, signals
 
 
 def _header_log_offset(row, response):
@@ -283,6 +348,32 @@ def _header_log_offset(row, response):
     delta = logged - datetime(1970, 1, 1, tzinfo=timezone.utc)
     logged_us = (delta.days * 86400 + delta.seconds) * 1_000_000 + delta.microseconds
     return row["started_unix_us"] + row["headers_start_us"] + row["headers_wait_us"] - logged_us
+
+
+def _query_example(trace, row, previous, server, operations):
+    """Join only a consecutive predecessor on this connection, regardless of log order."""
+    schema, name, number = trace["schema"], trace["collection"], row["id"]
+    response = server.get((name, number))
+    example = {"client": row, "server": response}
+    if schema not in CONNECTION_SCHEMAS:
+        return example
+    prev = previous.get(number)
+    example["previous_query_id"] = prev
+    if schema == 6:
+        return example
+    item = row["connection"]
+    done = trace["queries"][prev - 1]["connection"]["body_complete_ns"] if prev else None
+    if schema == 8:
+        point = item["previous_point"]
+        prior = server.get((name, prev)) if prev else None
+        if point is not None:
+            done = point["body_complete_ns"]
+            logged = operations[point["operation"]].get(name, {})
+            prior = logged.get("responses", {}).get(point["id"])
+        example["previous_server"] = prior
+    example["previous_body_to_send_ns"] = item["send_ns"] - done if done is not None else None
+    example["approx_header_end_minus_log_us"] = _header_log_offset(row, response)
+    return example
 
 
 def _match_point_calls(operation, expected, client, logged):
@@ -310,13 +401,13 @@ def _correlate(family, traces, groups, server, operations):
     schema = None
     for trace in traces:
         fields = {"schema", "mode", "collection", "overflow", "queries", "upserts"}
-        if isinstance(trace, dict) and trace.get("schema") in (5, 7) and family == "mixed":
+        if isinstance(trace, dict) and trace.get("schema") in JOURNAL_SCHEMAS and family == "mixed":
             fields.update(op + "s" for op in JOURNAL_COUNTS)
-        if isinstance(trace, dict) and trace.get("schema") in (6, 7):
+        if isinstance(trace, dict) and trace.get("schema") in CONNECTION_SCHEMAS:
             fields.add("connection_trace_available")
         if (not isinstance(trace, dict) or set(trace) != fields
-                or type(trace["schema"]) is not int or trace["schema"] not in (3, 4, 5, 6, 7)
-                or (trace["schema"] in (5, 7) and family != "mixed")
+                or type(trace["schema"]) is not int or trace["schema"] not in (3, 4, 5, *CONNECTION_SCHEMAS)
+                or (trace["schema"] in JOURNAL_SCHEMAS and family != "mixed")
                 or (trace["schema"] == 6 and family != "retrieval")
                 or (schema is not None and trace["schema"] != schema)
                 or trace.get("mode") not in MODES[family] or trace["mode"] in modes
@@ -331,13 +422,21 @@ def _correlate(family, traces, groups, server, operations):
         collections.add(name)
         seen = groups.get(name, {}).get("query_count", 0)
         matched = failed = conflicts = stage_failures = 0
-        examples = []
-        active = set()
+        problems, signals = [], set()
+        active, previous = set(), {}
+        expected = {"upsert": UPSERT_COUNTS[family]}
+        if schema in JOURNAL_SCHEMAS:
+            expected.update(JOURNAL_COUNTS)
+        for op in expected:
+            _validate_point_calls(trace[op + "s"], schema >= 4, trace["overflow"], peer=schema == 8)
         for i, row in enumerate(rows, 1):
-            _validate_observation(row, i, connection=schema in (6, 7))
-        if schema in (6, 7):
-            connection_stats, active, previous = _connection_summary(
-                rows, trace["connection_trace_available"], mixed=schema == 7)
+            _validate_observation(row, i, connection=schema in CONNECTION_SCHEMAS)
+        if schema in CONNECTION_SCHEMAS:
+            connection_stats, active, previous = _connection_summary(rows, trace["connection_trace_available"], schema)
+            if schema == 8:
+                peer, signals = _peer_summary(trace, previous)
+                connection_stats["peer"] = peer
+                connection_stats["complete"] &= not peer["missing"]
         for i, row in enumerate(rows, 1):
             response = server.get((name, i))
             matched += int(response is not None)
@@ -346,18 +445,11 @@ def _correlate(family, traces, groups, server, operations):
             problem = row["error"] is not None or row["status"] != 200
             failed += int(problem)
             stage_failures += int(bool(row["stage_errors"]))
-            exceptional = problem or row["stage_errors"] or mismatch or response is None or i in active
-            if exceptional and len(examples) < 32:
-                example = {"client": row, "server": response}
-                if schema in (6, 7):
-                    example["previous_query_id"] = previous.get(i)
-                if schema == 7:
-                    prev = previous.get(i)
-                    done = rows[prev - 1]["connection"]["body_complete_ns"] if prev else None
-                    example["previous_body_to_send_ns"] = (
-                        row["connection"]["send_ns"] - done if done is not None else None)
-                    example["approx_header_end_minus_log_us"] = _header_log_offset(row, response)
-                examples.append(example)
+            if problem or row["stage_errors"] or mismatch or response is None or i in active:
+                problems.append(i)
+        # A signal on a successful response must never crowd out an error.
+        examples = [_query_example(trace, rows[i - 1], previous, server, operations)
+                    for i in (problems + sorted(signals.difference(problems)))[:32]]
         results.append({
             "mode": trace["mode"], "collection": name, "client_queries": len(rows),
             "server_queries": seen, "matched": matched, "client_only": len(rows) - matched,
@@ -368,28 +460,24 @@ def _correlate(family, traces, groups, server, operations):
             "complete": (matched == len(rows) == seen == COUNTS[family]
                          and not trace["overflow"] and not conflicts and not failed and not stage_failures),
         })
-        expected = {"upsert": UPSERT_COUNTS[family]}
-        if schema in (6, 7):
+        if schema in CONNECTION_SCHEMAS:
             results[-1]["connections"] = connection_stats
             results[-1]["complete"] &= connection_stats["complete"]
-        if schema in (5, 7):
-            expected.update(JOURNAL_COUNTS)
         for op, count in expected.items():
             calls = trace[op + "s"]
-            _validate_point_calls(calls, schema >= 4, trace["overflow"])
             results[-1][f"client_{op}s"] = calls
             if schema == 3:
                 results[-1]["complete"] &= not calls["failures"]
             else:
                 match = _match_point_calls(op, count, calls, operations[op].get(name, {}))
-                if schema == 7:
+                if schema in (7, 8):
                     for sample in match["examples"]:
                         sample["approx_header_end_minus_log_us"] = _header_log_offset(
                             sample["client"], sample["server"])
                 results[-1][op + "_correlation"] = match
                 results[-1]["complete"] &= match["complete"]
     observed = set(groups)
-    if schema in (4, 5, 6, 7):
+    if schema is not None and schema >= 4:
         for table in operations.values():
             observed.update(table)
     verified = (modes == set(MODES[family]) and collections == observed
@@ -411,7 +499,7 @@ def summarize(stream, *, max_lines=MAX_LINES, max_bytes=MAX_BYTES, family="mixed
         if len(traces) > len(MODES[family]):
             raise ValueError("Too many client traces")
         endpoints["upsert"] = (b"PUT", PARAMETERS)
-        if family == "mixed" and any(isinstance(t, dict) and t.get("schema") in (5, 7) for t in traces):
+        if family == "mixed" and any(isinstance(t, dict) and t.get("schema") in JOURNAL_SCHEMAS for t in traces):
             endpoints.update(retrieve=(b"POST", PARAMETERS), delete=(b"POST", b"/delete" + PARAMETERS))
     patterns = {op: (re.compile(TARGET % (method, prefix, suffix)), re.compile(ACCESS % (method, prefix, suffix)))
                 for op, (method, suffix) in endpoints.items()}

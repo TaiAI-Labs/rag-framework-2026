@@ -19,6 +19,8 @@ UPSERT_COUNTS = {"retrieval": 157, "mixed": 1563 + 5 * 3}
 # cycle captures three new versions and two obsolete IDs by ID, deletes
 # the obsolete versions and finally deletes the current version by filter.
 JOURNAL_COUNTS = {"retrieve": (100_000 + 127) // 128 + 5 * (3 + 2), "delete": 5 * (2 + 1)}
+JOURNAL_SCHEMAS = (5, 7, 8)
+CONNECTION_SCHEMAS = (6, 7, 8)
 MODES = {"retrieval": ("legacy", "combined", "legacy_guarded", "combined_guarded"),
          "mixed": ("guarded", "optimized")}
 PREFIXES = {"retrieval": "load_test_", "mixed": "mixed_"}
@@ -129,7 +131,7 @@ class QueryTrace:
         path = request.url.raw_path.partition(b"?")[0]
         if request.method == "PUT" and path == self._points:
             return self._send_point_call(request, send, "upsert")
-        if self.report["schema"] in (5, 7) and request.method == "POST":
+        if self.report["schema"] in JOURNAL_SCHEMAS and request.method == "POST":
             if path == self._points:
                 return self._send_point_call(request, send, "retrieve")
             if path == self._points + b"/delete":
@@ -151,9 +153,9 @@ class QueryTrace:
         return self._send_observed(request, send, row, "rag-probe")
 
     def _send_observed(self, request, send, row, prefix):
+        on_connection = self._connections.bind(row, prefix) if self._connections else None
+
         def observe(event, info):
-            if "connection" in row:
-                self._connections.observe(event, info, row["connection"])
             if event == "connection.connect_tcp.started":
                 row["connect_started"] = True
             stage, _, kind = event.rpartition(".")
@@ -163,6 +165,8 @@ class QueryTrace:
                     row["headers_start_us"] = offset
                 elif kind in ("complete", "failed") and row["headers_start_us"] is not None:
                     row["headers_wait_us"] = offset - row["headers_start_us"]
+            if on_connection is not None:
+                on_connection(event, info)
             if kind == "failed" and stage in STAGES:
                 # HTTP/1.1 can continue reading after a write error. Keep the
                 # ordering even when a later read produces the exception.
@@ -202,9 +206,9 @@ def trace_queries(client, collection, mode):
         raise RuntimeError("Query tracing requires isolated credential-free CI")
     connections = None
     option = os.getenv("RAG_BENCHMARK_CONNECTION_TRACE")
-    if option in ("1", "mixed"):
+    if option in ("1", "mixed", "mixed_peer"):
         from scripts.qdrant_connection_trace import ConnectionTrace
-        connections = ConnectionTrace(mixed=option == "mixed")
+        connections = ConnectionTrace(mixed=option != "1", observe_peer=option == "mixed_peer")
     trace = QueryTrace(family, mode, collection, correlate_upserts=True, correlate_journal=family == "mixed",
                        connections=connections)
     api = client.http.client

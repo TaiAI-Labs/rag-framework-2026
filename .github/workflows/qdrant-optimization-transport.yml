@@ -12,6 +12,7 @@ on:
       - "tests/test_qdrant_query_trace.py"
       - "tests/test_qdrant_connection_trace.py"
       - "tests/test_qdrant_mixed_connection_trace.py"
+      - "tests/test_qdrant_peer_trace.py"
       - "tests/test_qdrant_server_query_summary.py"
   workflow_dispatch:
     inputs:
@@ -76,6 +77,7 @@ jobs:
         run: >-
           python -m pytest -q tests/test_qdrant_server_query_summary.py tests/test_qdrant_query_trace.py
           tests/test_qdrant_connection_trace.py tests/test_qdrant_mixed_connection_trace.py
+          tests/test_qdrant_peer_trace.py
       - name: Exact 100k optimization workload with bounded resource sampling
         env:
           RAG_BENCHMARK_QDRANT_TRANSPORT: ${{ matrix.transport }}
