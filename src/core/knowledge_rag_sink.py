@@ -29,7 +29,7 @@ class AdvancedRAGCatalogSink:
         self.namespace = "knowledge-v2:" + catalog.catalog_id
 
     def _identity(self, key):
-        # Stable chunk IDs use relative_source, so include the namespace here.
+        # Preserve the catalog's original namespaced relative paths on replay.
         name = sha256((self.namespace + "\0" + key).encode("utf-8")).hexdigest()
         return {"source_root": self.namespace, "relative_source": name}
 

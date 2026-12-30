@@ -58,6 +58,7 @@ Hệ thống được tối ưu hóa đặc biệt cho **Tiếng Việt**, hỗ 
 D:\RAG/
 ├── src/
 │   ├── api/             # FastAPI REST Server & SSE Streaming endpoints
+│   ├── mcp_server.py    # MCP server: search / list / read tài liệu cho agent (Claude Code...)
 │   ├── core/            # Loaders, Splitters, Embeddings, Retrievers, Vietnamese NLP, Markdown Indexer
 │   ├── rag/             # Naive, Advanced, Agentic, Graph, Adaptive, và Cross-Story RAG pipelines
 │   ├── agents/          # Retrieval, Grading, Hallucination, và Query Rewrite Agents
@@ -103,6 +104,7 @@ Phần lõi (`pip install -e .`) gồm LangChain, Qdrant client, FAISS, BM25, lo
 | `ocr` | OCR ảnh và PDF scan (pytesseract, Pillow, pdf2image) |
 | `monitoring` | Langfuse tracing |
 | `web` / `graph` | Web search fallback / GraphRAG (networkx; Neo4j để lưu graph) |
+| `mcp` | MCP server: cho Claude Code và các agent khác gọi RAG như công cụ |
 | `eval` | RAGAS, DeepEval (bộ đánh giá có sẵn trong `src.evaluation` không cần) |
 | `dev` | pytest, ruff, mypy... |
 | `all` | Tất cả các extra ở trên |
@@ -276,6 +278,13 @@ curl "http://localhost:8000/ingest/<job_id>"                           # queued 
 curl -X POST "http://localhost:8000/ingest?wait=true" -F "files=@tam_cam.pdf"  # chờ index xong
 ```
 
+Khi dùng Advanced RAG, hệ thống đối chiếu tên và SHA-256 của từng tệp với
+nội dung đã nhận trước khi thay phiên bản. Nếu đặt `INGEST_JOB_STATE_PATH`,
+hệ thống lưu thêm thông tin này cùng tên kho để kiểm tra khi khởi động lại.
+Nếu quá trình khôi phục gặp lỗi, `/ready` trả về HTTP 503. Xem trạng thái
+qua `GET /ingest`, giữ nguyên thư mục `ingest-spool` và làm theo
+[hướng dẫn khôi phục](docs/transactional-index.md#recovering-queued-uploads).
+
 **Liệt kê và xoá tài liệu**: `GET /documents` trả về từng tài liệu đã index (nguồn, tên
 file, số chunk, đã có thẻ hay chưa). `DELETE /documents` xoá các tài liệu khớp filter
 metadata, cùng thẻ tài liệu và phần knowledge graph của chúng (404 nếu không tài liệu
@@ -329,7 +338,83 @@ curl -X POST "http://localhost:8000/query" -H "Content-Type: application/json" \
 curl "http://localhost:8000/kbs"
 ```
 
-### 3. Chạy Bằng Docker Compose (Production)
+### 3. MCP Server: cho agent gọi RAG như công cụ
+
+`src/mcp_server.py` cho Claude Code, Claude Desktop hoặc client MCP bất kỳ tìm kiếm trong
+index và đọc tài liệu, rồi **tự viết câu trả lời**. Server không gọi LLM khi tìm kiếm:
+model nào gọi RAG thì model đó trả lời. Cấu hình đọc từ `.env` giống API, nên hai bên dùng
+chung một index.
+
+| Công cụ | Việc làm |
+|---------|----------|
+| `search` | Hybrid search + reranker, trả k đoạn văn (`[S1]`, `[S2]`...) kèm điểm; thẻ tài liệu và ngữ cảnh graph được thêm khi chúng xếp trên một đoạn văn. Nhận `filter` metadata |
+| `list_documents` | Tài liệu đã index, số chunk, thẻ, thực thể; `include_cards=true` trả cả thẻ của từng tài liệu |
+| `read_document` | Văn bản dựng lại từ các đoạn đã lập chỉ mục, có vị trí nguồn và mã phiên bản để đọc tiếp |
+| `add_documents`, `delete_documents` | Chỉ có khi chạy với `--allow-write`; `add_documents` chỉ đọc file trong `--ingest-root` |
+
+```powershell
+py -m pip install -e ".[mcp,local-models]"
+claude mcp add rag -- py -m src.mcp_server          # chạy từ thư mục repo, qua stdio
+py -m src.mcp_server --transport streamable-http --port 8001   # hoặc qua HTTP
+py -m src.mcp_server --allow-write --ingest-root D:/truyen     # cho agent thêm/xoá tài liệu
+py -m src.mcp_server --kb hr                                    # phục vụ một kho tri thức khác
+```
+
+Để trích dẫn, lấy `position` trên đoạn tìm được hoặc `positions` trên trang đang đọc.
+`page_number` là trang PDF tính từ 1, kể cả các trang trắng đã bỏ qua. `row_number` là
+dòng dữ liệu CSV tính từ 1 sau tiêu đề và `item_index` là phần tử JSON tính từ 0.
+Mỗi khoảng `[start, end)` tính theo ký tự trong toàn bộ văn bản đã dựng lại. Trừ
+`offset` của trang để cắt đoạn tương ứng trong `text`. Khoảng này có thể khác vị trí
+trong tệp gốc do việc tách đoạn và chuẩn hóa khoảng trắng. Nếu có, `source_sha256`
+cho biết mã băm tệp lúc lập chỉ mục.
+
+Khi cập nhật nhiều tệp qua API hoặc MCP, chỉ cần một tệp không có văn bản để
+lập chỉ mục thì cả lô sẽ dừng và bản trước được giữ lại. Để xóa một dòng CSV,
+dùng bộ lọc như `{"source": "upload/so.csv", "row_number": 2}`. Các dòng còn
+lại giữ nguyên số thứ tự. Thẻ tóm tắt và đồ thị của tệp đó sẽ được gỡ để tránh
+trả về nội dung đã xóa. Hãy nạp lại tệp đã chỉnh sửa để tạo lại thẻ và đồ thị.
+Xem [cách thay tệp và xóa theo vị trí](docs/transactional-index.md#replacing-files-and-deleting-records).
+
+Đọc tiếp bằng `offset=next_offset` và `expected_version=version` từ phản hồi trước.
+Mỗi phản hồi có tối đa 128 khoảng vị trí nên có thể ngắn hơn `max_chars`. Khi
+`next_offset` là `null`, đã đến cuối. Nếu phiên bản thay đổi, đọc lại từ đầu để
+tránh ghép văn bản từ hai lần cập nhật khác nhau.
+
+Hai thư mục có cùng tên tệp và cùng nội dung vẫn là hai nguồn độc lập. Dùng
+`source` đầy đủ từ `list_documents` khi tên tệp trùng nhau. Hệ thống giữ mã cũ
+khi nhập lại đúng nguồn và phiên bản còn trong chỉ mục. Nếu đã mất một bản do
+trùng mã ở phiên bản cũ, cần nhập lại bản đó từ tệp gốc.
+
+Lần khởi động đầu có thể mất khoảng 10 giây khi nạp torch. Model nạp ở nền nên lời
+gọi đầu tiên có thể chờ thêm. Server chạy được với `mcp` 1.26+ và 2.x.
+
+Mỗi chỉ mục Qdrant có nhật ký giao dịch cần một tiến trình sở hữu duy nhất, kể cả
+khi dùng `QDRANT_URL`. Dừng API trước khi chuyển sang MCP và ngược lại. Dùng cùng
+`INDEX_JOURNAL_PATH` tuyệt đối trên cùng máy cho cả hai. Khi bật `RAG_PRODUCTION`,
+mặc định là `index-journal.sqlite3` cạnh `INGEST_JOB_STATE_PATH`. Kho có tên dùng
+nhật ký riêng cạnh nhật ký mặc định. Khóa cục bộ không điều phối các máy khác.
+
+Nếu còn giao dịch bị ngắt, MCP chỉ đọc từ chối phục vụ. Khởi động lại tiến trình
+ghi với đúng cấu hình để khôi phục trước khi mở lại MCP. MCP chạy với
+`--allow-write` cũng có thể khôi phục và cho phép công cụ ghi, xóa. Xem
+[quy trình khôi phục](docs/transactional-index.md). Qdrant nhúng luôn yêu cầu
+một tiến trình duy nhất trên cùng `PERSIST_DIRECTORY`.
+
+#### Đánh giá tóm tắt sách với hai người đọc độc lập
+
+Xem [hướng dẫn M05b](docs/m05-independent-review-handoff.md) để chuẩn bị bản sách
+được phép sử dụng, cố định phiên bản và tạo phiếu đọc riêng. Trước khi giao phiếu,
+dùng `python -m scripts.book_real_suite check-source --help` để kiểm tra giới hạn
+đầu vào. Nếu đã chốt cả hai phép đánh giá trước khi đọc, `compare-shared` dùng
+chung hai phiếu để chấm tóm tắt theo chương và so sánh bốn cách chọn câu.
+Truyền thêm `--source-check` và `--review-check` để phát hiện thay đổi trước khi
+chấm. Theo mặc định, `audit-shared` đối chiếu câu đã chọn và tính lại điểm mà
+không chạy mô hình xếp hạng. Thêm `--replay-model` để chạy lại mô hình cục bộ
+đúng phiên bản và yêu cầu từng mã câu khớp với kết quả đã lưu. Cả hai cách
+đều giữ nguyên các ngưỡng nghiệm thu.
+Lưu sách, phiếu và kết quả ngoài Git.
+
+### 4. Chạy Bằng Docker Compose (Production)
 
 ```powershell
 # Khởi động full-stack API + Qdrant + Redis

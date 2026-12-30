@@ -20,6 +20,8 @@ from typing import Any, Dict, List, Optional
 
 from langchain_core.documents import Document
 
+from src.core.document_loader import POSITION_FIELDS
+
 # Long documents are cut: the card is a summary, not a copy.
 DEFAULT_CARD_MAX_CHARS = 20000
 
@@ -28,7 +30,7 @@ DEFAULT_CARD_MAX_CHARS = 20000
 MAX_CONSECUTIVE_CARD_FAILURES = 3
 
 # Page- and chunk-level metadata a card (one per document) must not inherit.
-_NOT_DOCUMENT_LEVEL = {"page", "start_index", "parent_id", "parent_text", "chunk_id", "relevance_score"}
+_NOT_DOCUMENT_LEVEL = {*POSITION_FIELDS, "start_index", "parent_id", "parent_text", "chunk_id", "relevance_score"}
 
 CARD_PROMPT = """You write a document card for a search index / Bạn viết thẻ tóm tắt tài liệu cho chỉ mục tìm kiếm.
 The card decides which documents a question is about, so it must name concretely what the document contains.

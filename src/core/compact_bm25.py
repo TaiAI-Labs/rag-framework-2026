@@ -92,8 +92,8 @@ class CompactBM25:
         return sum(ids.nbytes + counts.nbytes for ids, counts in self._postings.values())
 
 
-def frequency_corpus(documents, tokenize, folded, previous=None):
-    """Reuse exact-text frequency maps; never modify a previous generation."""
+def frequency_corpus(documents, tokenize, folded, previous=None, *, encode=None):
+    """Reuse exact-text frequency maps. The optional encoder only sees cache misses."""
     previous = previous or {}
     current = {}
     primary, secondary = [], []
@@ -104,7 +104,10 @@ def frequency_corpus(documents, tokenize, folded, previous=None):
         if pair is None:
             pair = previous.get(text)
         if pair is None:
-            pair = (dict(Counter(tokenize(text))), dict(Counter(folded(text))))
+            if encode is None:
+                pair = (dict(Counter(tokenize(text))), dict(Counter(folded(text))))
+            else:
+                pair = encode(tokenize(text), folded(text))
             misses += 1
         else:
             hits += 1
@@ -112,6 +115,7 @@ def frequency_corpus(documents, tokenize, folded, previous=None):
         primary.append(pair[0])
         secondary.append(pair[1])
     return primary, secondary, current, {"hits": hits, "misses": misses}
+
 
 class PrefixCompactBM25(CompactBM25):
     """Copy-on-write exact postings reuse for unchanged frequency-row prefixes.

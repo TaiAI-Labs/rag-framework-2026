@@ -60,7 +60,8 @@ from pydantic import BaseModel, Field
 from src import __version__
 from src.core.llm import LLMManager
 from src.rag import NaiveRAG, AdvancedRAG
-from src.api.jobs import IngestJobs, QueueFull
+from src.rag.advanced_rag import IncompleteRecordDeletion
+from src.api.jobs import IngestJobs, QueueFull, UPLOAD_PREFIX, upload_inventory
 from src.api.body_limit import BodyLimitMiddleware
 from src.rag.conversation import ChatRAG, ChatSessions
 from src.rag.knowledge_bases import DEFAULT_KB, KnowledgeBases
@@ -68,7 +69,7 @@ from src.rag.security import EVIDENCE_POLICY
 from src.auth import RateLimiter
 from src.core.document_loader import DocumentLoader
 from src.monitoring import LangfuseTracer
-from src.utils.config import Config
+from src.utils.config import Config, pipeline_settings, resolve_index_journal_path
 
 logger = logging.getLogger(__name__)
 
@@ -519,9 +520,10 @@ def create_app(
         raise ValueError("Production requires INGEST_JOB_STATE_PATH")
     if production and not scoped_keys["admin"]:
         raise ValueError("Production requires an admin key")
-    journal_path = kwargs.pop("transaction_journal_path", config.get("INDEX_JOURNAL_PATH") or None)
-    if production and not journal_path:
-        journal_path = str(Path(job_state_path).resolve().parent / "index-journal.sqlite3")
+    journal_path = resolve_index_journal_path(
+        kwargs.pop("transaction_journal_path", config.get("INDEX_JOURNAL_PATH")),
+        job_state_path, production,
+    )
 
     max_multimodal_files = max(1, int(kwargs.pop(
         "max_multimodal_files",
@@ -746,8 +748,11 @@ def create_app(
         directory = spool_root / name
         if directory.is_symlink() or not directory.is_dir():
             raise ValueError("Recovery directory unavailable")
+        names, digests = upload_inventory(job)
+        if set(names) != {p.name for p in directory.iterdir()}:
+            raise ValueError("Recovery file inventory differs from the job")
         paths = {}
-        for filename in job["files"]:
+        for filename in names:
             if _safe_upload_name(filename) != filename:
                 raise ValueError("Invalid recovery filename")
             path = directory / filename
@@ -757,7 +762,7 @@ def create_app(
 
         def replay():
             target = knowledge_bases().get(job["kb"], create=True)
-            return target.add_files(paths)
+            return target.add_files(paths, expected_sha256=digests)
 
         return replay, lambda: shutil.rmtree(directory, ignore_errors=True)
 
@@ -1457,6 +1462,8 @@ def create_app(
             raise HTTPException(status_code=501, detail="This pipeline cannot delete documents")
         try:
             removed = rag.delete_documents(request.filter)
+        except IncompleteRecordDeletion as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
         except Exception as e:
             logger.error("Delete documents failed (%s)", type(e).__name__)
             raise HTTPException(status_code=500, detail=error_detail(e))
@@ -1507,9 +1514,10 @@ def create_app(
                 detail=f"Unsupported file type: {', '.join(unsupported)}",
             )
 
-        upload_dir = Path(tempfile.mkdtemp(prefix="rag-ingest-", dir=spool_root))
+        upload_dir = Path(tempfile.mkdtemp(prefix=UPLOAD_PREFIX, dir=spool_root))
         try:
             paths = {}
+            digests = {}
             total = 0
             for file, name in zip(files, names):
                 content = await _read_upload_limited(file, min(max_upload_size_bytes, max_ingest_bytes - total))
@@ -1517,12 +1525,17 @@ def create_app(
                 if not content:
                     raise HTTPException(status_code=400, detail="Empty ingestion file")
                 path = upload_dir / name
-                with path.open("wb") as handle:
+                try:
+                    handle = path.open("xb")
+                except FileExistsError:
+                    raise HTTPException(status_code=400, detail="Duplicate file names in one upload") from None
+                with handle:
                     handle.write(content)
                     if spool_root:
                         handle.flush()
                         os.fsync(handle.fileno())
                 paths[name] = path
+                digests[name] = hashlib.sha256(content).hexdigest()
         except BaseException:
             shutil.rmtree(upload_dir, ignore_errors=True)
             raise
@@ -1540,12 +1553,13 @@ def create_app(
 
                 def work():
                     if app.state.rag_type == "advanced":
-                        return rag.add_files(paths)
+                        return rag.add_files(paths, expected_sha256=digests)
                     return rag.add_documents([str(path) for path in paths.values()])
 
                 job, future = jobs.submit(
                     work, names, cleanup=lambda: shutil.rmtree(upload_dir, ignore_errors=True),
                     payload_dir=upload_dir.name if spool_root else None,
+                    payload_sha256=digests if spool_root else None,
                     kb=kb or DEFAULT_KB,
                 )
         except QueueFull:
@@ -1641,24 +1655,4 @@ def create_app(
 
 
 # Default application instance for uvicorn
-config = Config()
-app = create_app(
-    rag_type="advanced",
-    llm_provider=config.get("DEFAULT_LLM_PROVIDER", "openai"),
-    llm_model=config.get("DEFAULT_LLM_MODEL"),
-    embedding_provider=config.get("DEFAULT_EMBEDDING_PROVIDER", "huggingface"),
-    embedding_model=config.get("DEFAULT_EMBEDDING_MODEL"),
-    vector_store_provider=config.get("DEFAULT_VECTOR_STORE", "faiss"),
-    collection_name=config.get("DEFAULT_COLLECTION_NAME", "default"),
-    chunk_size=config.get_int("CHUNK_SIZE", default=500),
-    chunk_overlap=config.get_int("CHUNK_OVERLAP", default=50),
-    retrieval_k=config.get_int("RETRIEVAL_K", default=5),
-    use_hybrid=config.get_bool("ENABLE_HYBRID_SEARCH", default=True),
-    use_reranking=config.get_bool("ENABLE_RERANKING", default=True),
-    reranker_model=config.get("DEFAULT_RERANKER_MODEL") or None,
-    use_parent_context=config.get_bool("ENABLE_PARENT_CONTEXT", default=True),
-    use_document_cards=config.get_bool("ENABLE_DOCUMENT_CARDS", default=True),
-    use_graph=config.get_bool("ENABLE_GRAPH", default=False),
-    use_cache=config.get_bool("ENABLE_CACHE", default=False),
-    cache_ttl=config.get_int("CACHE_TTL", default=3600),
-)
+app = create_app(rag_type="advanced", **pipeline_settings(Config()))

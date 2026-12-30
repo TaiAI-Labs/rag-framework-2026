@@ -1,12 +1,72 @@
 """Local source-bound two-reviewer extractive evaluation, not identity verification."""
 from hashlib import sha256
 import json
+import unicodedata
 
-from src.books.windowed_summary import reduce_windows, summarize_windows
+from src.books.windowed_summary import _window_ranges, reduce_windows, summarize_windows
 from src.core.book_intelligence import _check_chapters, _spans, analyze_book, digest
 
 LABELS = frozenset(("important", "other", "uncertain"))
 MAX_REVIEW_SENTENCES = 512
+REVIEW_WINDOW_LIMITS = {"max_units": 4096, "max_sentences": 32}
+
+
+def _utf8_bytes(text):
+    return len(text.encode("utf-8"))
+
+
+def _chapter_ranges(chapter):
+    starts = [s["start"] for s in chapter["sentences"]]
+    return _window_ranges(chapter["text"], starts, _utf8_bytes, **REVIEW_WINDOW_LIMITS)
+
+
+def review_window_counts(bundle):
+    """Use the hierarchy's exact boundary rules without running a selector."""
+    count = total = largest = 0
+    for chapter in bundle["chapters"]:
+        for *_, units in _chapter_ranges(chapter):
+            count += 1
+            total += units
+            largest = max(largest, units)
+    return {"hierarchy_windows": count, "source_utf8_bytes": total, "max_window_bytes": largest}
+
+
+def hierarchy_capacity(bundle, reviews, rubric):
+    """Post-label upper bound for both stages of V2.2, ignoring ranking."""
+    first, second = (review["labels"] for review in reviews)
+    important = {k for k, label in first.items() if label == second[k] == "important"}
+    sections = rubric["sections_per_chapter"]
+
+    def eligible(flags):
+        # Each equal-count group can supply exactly one candidate. A hit
+        # remains possible only when its group contains an important span.
+        n = len(flags)
+        k = min(sections, n)
+        return [any(flags[i*n//k:(i+1)*n//k]) for i in range(k)]
+
+    selected = hits = 0
+    for chapter in bundle["chapters"]:
+        flags = [row["id"] in important for row in chapter["sentences"]]
+        candidates = []
+        for a, b, *_ in _chapter_ranges(chapter):
+            candidates.extend(eligible(flags[a:b]))
+        groups = eligible(candidates)
+        selected += len(groups)
+        hits += sum(groups)
+    precision, recall = hits / selected, hits / len(important)
+    return {"selected": selected, "important_hit_upper_bound": hits,
+            "precision_conservative_upper_bound": precision, "recall_upper_bound": recall,
+            "floors_excluded_by_partitions": (precision < rubric["min_conservative_precision_per_work"]
+                                               or recall < rubric["min_recall_per_work"])}
+
+
+def _reviewer_identity(value):
+    """Compare declared aliases consistently without rewriting the submissions."""
+    if (not isinstance(value, str) or not value.strip() or value != value.strip()
+            or len(value) > 128
+            or any(unicodedata.category(c) in {"Cc", "Cf", "Cs"} for c in value)):
+        raise ValueError("Invalid reviewer declaration")
+    return " ".join(unicodedata.normalize("NFKC", value).casefold().split())
 
 
 def prepare_review(chapters, work):
@@ -41,17 +101,14 @@ def prepare_review(chapters, work):
 def _labels(review, bundle, ids):
     if not isinstance(review, dict) or set(review) != {"reviewer_id", "bundle_digest", "labels"}:
         raise ValueError("Invalid review record")
-    reviewer = review["reviewer_id"]
-    if (not isinstance(reviewer, str) or not reviewer.strip()
-            or reviewer != reviewer.strip() or len(reviewer) > 128 or "\x00" in reviewer):
-        raise ValueError("Invalid reviewer declaration")
+    reviewer = _reviewer_identity(review["reviewer_id"])
     if review["bundle_digest"] != bundle["digest"]:
         raise ValueError("Stale review digest")
     labels = review["labels"]
     if (not isinstance(labels, dict) or set(labels) != ids
             or any(not isinstance(v, str) or v not in LABELS for v in labels.values())):
         raise ValueError("Incomplete or invalid labels")
-    return reviewer.casefold(), labels
+    return reviewer, labels
 
 
 def evaluate_review(chapters, work, reviews, *, sections=4):
@@ -90,11 +147,8 @@ def evaluate_review(chapters, work, reviews, *, sections=4):
 
     # Labels never enter either extractive algorithm.
     baseline = analyze_book(chapters, sections_per_chapter=sections)
-    def counter(text):
-        return len(text.encode("utf-8"))
-    windows = summarize_windows(chapters, counter, max_units=4096, max_sentences=32, sections=sections)
-    reduced = reduce_windows(chapters, windows, counter, max_units=4096,
-                             max_sentences=32, sections=sections)
+    windows = summarize_windows(chapters, _utf8_bytes, **REVIEW_WINDOW_LIMITS, sections=sections)
+    reduced = reduce_windows(chapters, windows, _utf8_bytes, **REVIEW_WINDOW_LIMITS, sections=sections)
 
     def metrics(selected):
         tp = len(selected & important)

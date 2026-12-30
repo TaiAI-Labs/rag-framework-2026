@@ -66,6 +66,21 @@ def test_uploading_a_name_again_replaces_the_old_version(api):
     assert all("Bản cũ" not in doc.page_content for doc in stored)
 
 
+def test_upload_without_text_and_partial_delete_leave_prior_file_intact(api):
+    client, rag = api
+    original = upload("note.md", "Đọc từng đoạn trong sách. " * 120)
+    assert client.post("/ingest?wait=true", files=[original]).status_code == 200
+    previous = rag.document_text("note.md")
+    assert rag.num_chunks > 1
+    job = client.post("/ingest", files=[upload("note.md", "  \n")]).json()
+    assert finished(client, job["job_id"])["status"] == "failed"
+    cid = rag._chunks[0].metadata["chunk_id"]
+    response = client.request("DELETE", "/documents", json={"filter": {"chunk_id": cid}})
+    assert response.status_code == 400 and "complete files" in response.json()["detail"]
+    assert rag.document_text("note.md") == previous
+    assert rag.vector_store.count() == rag.num_chunks
+
+
 def test_ingest_rejects_bad_uploads_and_reports_failed_jobs(api, monkeypatch, tmp_path):
     client, rag = api
 
@@ -75,7 +90,8 @@ def test_ingest_rejects_bad_uploads_and_reports_failed_jobs(api, monkeypatch, tm
 
     seen = []
 
-    def broken(paths):
+    def broken(paths, *, expected_sha256):
+        assert set(expected_sha256) == set(paths)
         seen.extend(paths.values())
         raise RuntimeError("disk full")
 

@@ -16,6 +16,7 @@ import json
 import os
 import tempfile
 from pathlib import Path
+import re
 import threading
 import uuid
 from collections import OrderedDict
@@ -28,10 +29,32 @@ from src.rag.knowledge_bases import DEFAULT_KB, valid_name
 logger = logging.getLogger(__name__)
 
 FINISHED = ("succeeded", "failed")
+# Losing the manifest must never turn a new staged upload into a legacy one.
+UPLOAD_PREFIX = "rag-ingest-v2-"
 
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def upload_inventory(job) -> Tuple[List[str], Optional[Dict[str, str]]]:
+    """Validate saved names and digests. Legacy uploads have no digest inventory."""
+    names = job.get("files")
+    if (not isinstance(names, list) or not names or not all(isinstance(n, str) and n for n in names)
+            or len(set(names)) != len(names)):
+        raise ValueError("Invalid upload file inventory")
+    directory = job.get("payload_dir")
+    if "payload_manifest" not in job and not (isinstance(directory, str) and directory.startswith(UPLOAD_PREFIX)):
+        return names, None
+    manifest = job.get("payload_manifest")
+    if (not directory or not isinstance(manifest, dict) or set(manifest) != {"kb", "sha256"}
+            or manifest["kb"] != job["kb"]):
+        raise ValueError("Invalid upload manifest")
+    digests = manifest["sha256"]
+    if (not isinstance(digests, dict) or set(digests) != set(names)
+            or not all(isinstance(v, str) and re.fullmatch("[0-9a-f]{64}", v) for v in digests.values())):
+        raise ValueError("Upload manifest does not match the job")
+    return names, digests
 
 
 class QueueFull(RuntimeError):
@@ -53,18 +76,35 @@ class IngestJobs:
         self.expose_errors = expose_errors
         replay = []
         if self.state_path and self.state_path.exists():
-            for job in json.loads(self.state_path.read_text(encoding="utf-8")):
+            records = json.loads(self.state_path.read_text(encoding="utf-8"))
+            # Finish checking the queue before a completed job can remove a
+            # payload that a different record still expects to replay.
+            ids, directories = set(), set()
+            if not isinstance(records, list):
+                raise ValueError("Invalid ingestion queue")
+            for job in records:
+                if not isinstance(job, dict) or not isinstance(job.get("job_id"), str):
+                    raise ValueError("Invalid ingestion job")
+                if job["job_id"] in ids:
+                    raise ValueError("Duplicate ingestion job")
+                ids.add(job["job_id"])
+                if job.get("payload_dir"):
+                    key = os.path.normcase(job["payload_dir"])
+                    if key in directories:
+                        raise ValueError("Duplicate ingestion payload")
+                    directories.add(key)
                 # Earlier single-collection deployments stored no destination.
                 job.setdefault("kb", DEFAULT_KB)
                 if not valid_name(job["kb"]):
                     raise ValueError("Invalid knowledge base in ingestion state")
+            for job in records:
                 if job["status"] not in FINISHED or (
                     job.get("recovering") and job["status"] == "failed"
                 ):
                     if recover and job.get("payload_dir"):
                         try:
                             work, cleanup = recover(job)
-                            job.update(status="queued", recovering=True, error=None,
+                            job.update(status="queued", recovering=True, error=None, chunks=None,
                                        started_at=None, finished_at=None)
                             replay.append((job["job_id"], work, cleanup))
                         except Exception:
@@ -120,6 +160,7 @@ class IngestJobs:
         cleanup: Optional[Callable[[], None]] = None,
         payload_dir: Optional[str] = None,
         kb: str = DEFAULT_KB,
+        payload_sha256: Optional[Dict[str, str]] = None,
     ) -> Tuple[Dict[str, Any], Future]:
         """
         Queue ``work`` (returns the number of chunks indexed).
@@ -144,6 +185,12 @@ class IngestJobs:
             "payload_dir": payload_dir,
             "recovering": False,
         }
+        if payload_sha256 is not None:
+            if not isinstance(payload_sha256, dict):
+                raise ValueError("Invalid upload manifest")
+            job["payload_manifest"] = {"kb": kb, "sha256": payload_sha256.copy()}
+        if payload_dir or payload_sha256 is not None:
+            upload_inventory(job)
         with self._lock:
             pending = sum(j["status"] not in FINISHED or not j.get("finished_at")
                           for j in self._jobs.values())
@@ -158,10 +205,43 @@ class IngestJobs:
                 self._jobs.pop(job_id, None)
                 self._persist()
                 raise
-            snapshot = dict(job)
+            snapshot = self._snapshot(job)
         return snapshot, future
 
-    def _run(self, job_id: str, work: Callable[[], int], cleanup: Optional[Callable[[], None]]) -> None:
+    @staticmethod
+    def _snapshot(job):
+        """Keep the private replay manifest in the durable record only."""
+        snapshot = dict(job)
+        snapshot.pop("payload_manifest", None)
+        try:
+            names, _ = upload_inventory(job)
+        except ValueError:
+            # A damaged job must remain inspectable without publishing filenames
+            # under a potentially incorrect knowledge base or rewriting evidence.
+            names = []
+        snapshot["files"] = list(names)
+        return snapshot
+
+    def _run(self, job_id: str, work: Callable[[], int], cleanup: Optional[Callable[[], None]]) -> Dict[str, Any]:
+        # A failed replay must not be overtaken by a newer revision. Otherwise
+        # the next restart can apply the old upload last and lose the new one.
+        with self._lock:
+            job = self._jobs[job_id]
+            if job.get("recovering"):
+                for prior in self._jobs.values():
+                    if prior is job:
+                        break
+                    if not prior.get("recovering") or prior["status"] == "succeeded":
+                        continue
+                    # On a destination mismatch, either name may be the
+                    # original target. Never let a later write overtake it.
+                    manifest = prior.get("payload_manifest")
+                    if (prior["kb"] == job["kb"] or
+                            isinstance(manifest, dict) and manifest.get("kb") == job["kb"]):
+                        job.update(status="failed", error="Earlier ingestion recovery required",
+                                   finished_at=_now())
+                        self._persist()
+                        return self._snapshot(job)
         # Persist the running state before work; on state-storage failure keep
         # the payload intact so startup can recover the last durable record.
         self._update(job_id, status="running", started_at=_now())
@@ -204,12 +284,12 @@ class IngestJobs:
     def get(self, job_id: str) -> Optional[Dict[str, Any]]:
         with self._lock:
             job = self._jobs.get(job_id)
-            return dict(job) if job else None
+            return self._snapshot(job) if job else None
 
     def list(self) -> List[Dict[str, Any]]:
         """Most recent first."""
         with self._lock:
-            return [dict(job) for job in reversed(self._jobs.values())]
+            return [self._snapshot(job) for job in reversed(self._jobs.values())]
 
     def shutdown(self, wait: bool = True) -> None:
         self._executor.shutdown(wait=wait)

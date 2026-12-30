@@ -13,7 +13,7 @@ from tests.fakes import HashEmbeddings
 
 
 @pytest.mark.skipif(not os.getenv("QDRANT_TEST_URL"), reason="requires isolated Qdrant CI service")
-@pytest.mark.parametrize("engine", ["legacy", "compact", "compact_prefix"])
+@pytest.mark.parametrize("engine", ["legacy", "compact", "compact_prefix", "packed"])
 def test_readers_wait_for_failed_and_committed_write(monkeypatch, tmp_path, engine):
     combined = engine != "legacy"
     monkeypatch.setenv("RAG_BM25_ENGINE", engine)

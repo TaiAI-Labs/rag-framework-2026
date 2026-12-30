@@ -66,6 +66,8 @@ def _cleanup_fixture(failures):
             calls.append(name)
             if name in failures:
                 raise failures[name]
+            if name == "delete_collection":
+                return True
         return operation
 
     client = SimpleNamespace(delete_collection=step("delete_collection"))
@@ -111,6 +113,23 @@ def test_mixed_cleanup_rejects_completed_measurement(failed_phase):
     assert report[0]["primary_failure_present"] is False
     assert report[0]["completed_measurement"] == measurement
     assert report[0]["cleanup_errors"][0]["phase"] == failed_phase
+
+
+def test_mixed_negative_delete_acknowledgement_preserves_original_failure():
+    from scripts.benchmark_mixed_read_write import cleanup_mixed_run
+
+    client, rag, calls = _cleanup_fixture({})
+    client.delete_collection = lambda name: False
+    primary = TimeoutError("reader")
+    report = []
+    with pytest.raises(TimeoutError) as failure:
+        try:
+            raise primary
+        finally:
+            cleanup_mixed_run(client, rag, "mixed_test", primary, report, {}, None)
+    assert failure.value is primary and calls == ["close_journal", "close_store"]
+    assert report[0]["primary_failure_present"] and not report[0]["passed"]
+    assert [e["phase"] for e in report[0]["cleanup_errors"]] == ["delete_collection"]
 
 
 def test_mixed_cleanup_success_does_not_emit_failure():

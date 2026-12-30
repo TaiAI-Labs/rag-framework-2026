@@ -40,14 +40,17 @@ import re
 import threading
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import List, Optional, Dict, Any, Union, Generator
+from itertools import groupby
+from typing import List, Optional, Dict, Any, Tuple, Union, Generator
 from pathlib import Path
 
+import numpy as np
 from langchain_core.documents import Document
 
-from src.core.document_loader import DocumentLoader
+from src.core.document_loader import DocumentLoader, POSITION_FIELDS, source_digest, source_position
 from src.core.text_splitter import TextSplitter
 from src.core.embeddings import EmbeddingsManager
+from src.core.late_chunking import late_chunker_for, token_limit
 from src.core.vector_store import VectorStoreManager, metadata_matches
 from src.core.retriever import RetrieverManager, has_diacritics
 from src.core.llm import LLMManager
@@ -64,10 +67,21 @@ from src.rag.document_cards import (
     card_id,
     card_prompt,
     content_hash,
+    document_key,
     group_by_document,
 )
 
 logger = logging.getLogger(__name__)
+
+
+class IncompleteRecordDeletion(ValueError):
+    """Removing only part of a record would leave overlapping text in the index."""
+
+
+def _chunk_document_key(metadata):
+    # Older file indexes have the source but no separate card / graph key.
+    return str(metadata.get("document_key") or metadata.get("source") or metadata.get("file_name") or "")
+
 
 # Answer given without calling the LLM when no relevant context was found.
 NO_CONTEXT_ANSWER = (
@@ -129,6 +143,55 @@ def _graph_context(entities: List[Document]) -> Document:
     )
 
 
+def _chunk_offset(metadata: Dict[str, Any]) -> Optional[int]:
+    """Where a chunk starts in its loaded page; None when unknown."""
+    start = metadata.get("start_index")
+    if type(start) is not int or start < 0:
+        return None
+    if metadata.get("parent_id"):
+        # A child's start_index is its offset in the parent passage.
+        parent_start = metadata.get("parent_start_index")
+        if type(parent_start) is not int or parent_start < 0:
+            return None
+        return parent_start + start
+    return start
+
+
+# Shortest text two consecutive passages must share to count as the splitter's overlap.
+MIN_PASSAGE_OVERLAP = 8
+
+
+def _join_passages(passages: List[Tuple[Optional[int], str]], overlap: int) -> str:
+    """
+    Consecutive passages of one document as one text.
+
+    ``passages`` are ``(start, text)`` in document order, ``start`` being the
+    passage's offset in its page (None when unknown). Text two passages share
+    is kept once: placed by the offsets when both are known, otherwise found
+    as the up to ``overlap`` characters the splitter repeats. The whitespace
+    the splitter dropped at a split comes back as a space or a blank line
+    (a page break or unknown offsets).
+    """
+    text, end = "", None
+    for start, passage in passages:
+        known = start is not None and end is not None
+        if not text:
+            text = passage
+        elif known and start <= end and text.endswith(passage[:end - start]):
+            text += passage[end - start:]
+        elif known and start > end:
+            text += ("\n\n" if start - end > 1 else " ") + passage
+        else:
+            longest = min(len(text), len(passage), overlap)
+            shared = next(
+                (size for size in range(longest, MIN_PASSAGE_OVERLAP - 1, -1) if text.endswith(passage[:size])),
+                0,
+            )
+            text += passage[shared:] if shared else "\n\n" + passage
+        end = start + len(passage) if start is not None else None
+    return text
+
+
 class AdvancedRAG:
     """
     Advanced RAG with hybrid search and re-ranking.
@@ -178,6 +241,10 @@ class AdvancedRAG:
     max_context_entities = 8
     max_context_communities = 2
     _graph = None
+    use_late_chunking = False
+    late_chunking_max_tokens = 512
+    late_chunking_chunk_weight = 0.7
+    _late_chunker = None
     _journal = None
     _index_failed = False
     _corpus_epoch = 0
@@ -229,16 +296,22 @@ class AdvancedRAG:
         use_graph: bool = False,
         max_context_entities: int = 8,
         max_context_communities: int = 2,
+        use_late_chunking: bool = False,
+        late_chunking_max_tokens: Optional[int] = 512,
+        late_chunking_chunk_weight: float = 0.7,
+        vector_store: Optional[VectorStoreManager] = None,
+        llm: Optional[LLMManager] = None,
         strict_restore: bool = False,
         transaction_journal_path: Optional[str] = None,
         secure_generation: bool = False,
-        vector_store: Optional[VectorStoreManager] = None,
-        llm: Optional[LLMManager] = None,
+        recover_on_open: bool = True,
     ):
         """
         Initialize Advanced RAG.
 
         Args:
+            recover_on_open: Replay interrupted writes at startup. When false,
+                refuse a pending journal without replaying it.
             llm_provider: LLM provider
             llm_model: LLM model name (default: the provider's default model)
             llm_api_key: LLM API key
@@ -302,6 +375,23 @@ class AdvancedRAG:
             max_context_entities: Most graph entities added to one query's context
                 (given as one "knowledge graph" source)
             max_context_communities: Most community reports added to one query's context
+            use_late_chunking: Embed each chunk as part of its whole document
+                (late chunking, ``src/core/late_chunking.py``): the embedding
+                model reads the document once and a chunk's vector pools its own
+                tokens, which saw the rest of the document. Local HuggingFace
+                embedding models only; no LLM call. Applies to chunks indexed
+                from now on: index again (``refresh_markdown_directory(force=True)``)
+                after switching it.
+            late_chunking_max_tokens: Tokens the model reads at once with late
+                chunking (None: the model's limit, 8192 for bge-m3); longer
+                documents are read in overlapping windows
+            late_chunking_chunk_weight: Share of the chunk's own embedding (the
+                chunk read alone) in its vector: 0 is pure late chunking, 1 is
+                no late chunking. Costs one more embedding per chunk when above 0.
+                The defaults (512 tokens, 0.7) are the best measured with
+                bge-m3, which was not trained for late chunking: pure late
+                chunking over whole documents lowered recall (docs/upgrade_plan_2026.md).
+                A model trained for it would rather take 0 and its full context.
             vector_store: A store to use instead of building one, e.g. a
                 ``sibling()`` of another pipeline's store: the pipelines then
                 share its embedding model and Qdrant client (several knowledge
@@ -309,6 +399,7 @@ class AdvancedRAG:
                 collection and location arguments are then ignored.
             llm: An LLM manager to share instead of building one
         """
+        self.late_chunking_max_tokens = token_limit(late_chunking_max_tokens)
         # Initialize components
         self.document_loader = DocumentLoader()
         self.text_splitter = TextSplitter(
@@ -440,6 +531,13 @@ class AdvancedRAG:
             if use_graph else None
         )
 
+        # Late chunking: the chunker is built on first use (it needs the loaded model).
+        self.use_late_chunking = use_late_chunking
+        if not 0.0 <= late_chunking_chunk_weight <= 1.0:
+            raise ValueError("late_chunking_chunk_weight must be between 0 and 1")
+        self.late_chunking_chunk_weight = late_chunking_chunk_weight
+        self._late_chunker = None
+
         # Track documents
         self._documents = []
         self._chunks = []
@@ -458,23 +556,35 @@ class AdvancedRAG:
         self._journal = None
         self._index_failed = False
         self._corpus_epoch = 0
-        if transaction_journal_path:
-            stores = [self.vector_store]
-            if self._card_store is not None:
-                stores.append(self._card_store)
-            if self._graph is not None:
-                stores.extend([self._graph.entity_store, self._graph.report_store])
-                self._graph.strict_updates = True
-            self._journal = IndexJournal(transaction_journal_path, stores)
-
-        # Persistent stores keep their chunks across restarts: reload them so
-        # BM25, counts and parent lookups work without re-indexing.
+        previous_journal = self.vector_store._journal if transaction_journal_path else None
         try:
+            if transaction_journal_path:
+                stores = [self.vector_store]
+                if self._card_store is not None:
+                    stores.append(self._card_store)
+                if self._graph is not None:
+                    stores.extend([self._graph.entity_store, self._graph.report_store])
+                    self._graph.strict_updates = True
+                self._journal = IndexJournal(
+                    transaction_journal_path, stores, recover_on_open=recover_on_open,
+                )
+
+            # Replay undo before rebuilding BM25, counts and parent lookups.
             if persist_directory or vector_store_provider in ("qdrant", "chroma"):
                 self._restore_from_vector_store(strict=strict_restore or self._journal is not None)
-        except BaseException:
+        except BaseException as primary:
+            # Replay itself can open an embedded store and then fail before
+            # IndexJournal returns. A retained traceback must not keep its lock.
+            if vector_store is None and vector_store_provider == "qdrant":
+                try:
+                    self.vector_store.close()
+                except Exception as cleanup:
+                    if hasattr(primary, "add_note"):
+                        primary.add_note(f"Vector store cleanup failed: {type(cleanup).__name__}")
             if self._journal is not None:
                 self._journal.close()
+                if vector_store is not None and vector_store._journal is self._journal:
+                    vector_store._journal = previous_journal
             raise
 
     @property
@@ -482,6 +592,8 @@ class AdvancedRAG:
         return self._index_failed or bool(self._journal and self._journal.blocked)
 
     def _assert_index_available(self):
+        if self._journal is not None and self._journal.closed:
+            raise IndexRecoveryRequired("Index journal lease has been released")
         if self.index_recovery_required:
             raise IndexRecoveryRequired("Index rollback required; restart after repairing storage")
 
@@ -673,6 +785,8 @@ Trả lời bằng ID các tài liệu hữu ích, cách nhau bởi dấu phẩy
         files: Dict[str, Union[str, Path]],
         source_root: str = "upload",
         metadata: Optional[Dict[str, Any]] = None,
+        *,
+        expected_sha256: Optional[Dict[str, str]] = None,
     ) -> int:
         """
         Index files under stable names; a name indexed again replaces its old chunks.
@@ -686,10 +800,13 @@ Trả lời bằng ID các tài liệu hữu ích, cách nhau bởi dấu phẩy
             files: ``{name: path}``, e.g. ``{"tam_cam.pdf": "/tmp/x/tam_cam.pdf"}``
             source_root: Collection the names belong to
             metadata: Extra metadata for every document
+            expected_sha256: Optional complete mapping of names to accepted file digests
 
         Returns:
             Number of chunks indexed
         """
+        if expected_sha256 is not None and set(expected_sha256) != set(files):
+            raise ValueError("Expected a source digest for every file")
         loaded = {}
         for name, path in files.items():
             identity = {
@@ -699,7 +816,14 @@ Trả lời bằng ID các tài liệu hữu ích, cách nhau bởi dấu phẩy
                 "relative_source": name,
                 "file_name": name,
             }
+            if expected_sha256 is not None:
+                digest = expected_sha256[name]
+                if "source_sha256" in identity and identity["source_sha256"] != digest:
+                    raise ValueError("Conflicting file digests")
+                identity["source_sha256"] = digest
             docs = self.document_loader.load(Path(path), metadata=identity)
+            if not any(doc.page_content.strip() for doc in docs):
+                raise ValueError(f"File has no indexable text: {name}")
             for doc in docs:
                 doc.metadata.pop("absolute_source", None)  # a temporary path
             loaded[name] = docs
@@ -737,35 +861,31 @@ Trả lời bằng ID các tài liệu hữu ích, cách nhau bởi dấu phẩy
             )
 
             with self._index_lock.read():
-                indexed = {
-                    (chunk.metadata or {}).get("relative_source")
-                    for chunk in self._chunks
-                    if (chunk.metadata or {}).get("source_root") == root
-                }
-            missing = [name for name in result.unchanged if name not in indexed]
-            if not force and not result.changed and not missing:
+                indexed = {}
+                for chunk in self._chunks:
+                    meta = chunk.metadata
+                    name = meta.get("relative_source")
+                    if meta.get("source_root") == root and name and Path(name).suffix.lower() in indexer.extensions:
+                        indexed.setdefault(name, set()).add(source_digest(meta))
+            # A restored index and a copied, lost or newer manifest need
+            # not describe the same revision. Reconcile both with the scan.
+            changed = set(result.added + result.updated)
+            changed.update(name for name in result.unchanged
+                           if indexed.get(name) != {current_manifest[name]["sha256"]})
+            removed = set(indexed) - current_manifest.keys()
+            if not force and not result.changed and not changed and not removed:
                 return result.to_dict()
 
-            rebuild = force or not indexed
-            if rebuild:
-                docs = self.document_loader.load_markdown_directory(
-                    directory,
-                    metadata=metadata,
-                    strict=True,
-                )
-            else:
-                docs = self._load_folder_files(
-                    directory, result.added + result.updated + missing, metadata, True
-                )
+            names = sorted(current_manifest if force else changed)
+            docs = self._load_folder_files(directory, names, metadata)
+            indexer.validate_loaded(docs, current_manifest, names)
 
-            # What leaves the index before the loaded files go in: (filter, keep_card).
-            if rebuild:
-                drops = [({"source_root": root}, False)]
-            else:
-                drops = [
-                    ({"source_root": root, "relative_source": name}, name in result.updated)
-                    for name in result.updated + result.removed
-                ]
+            # Limit removals to Markdown belonging to this root. Force also
+            # regenerates derivatives for files that have not changed.
+            drops = []
+            for group, reuse in ((removed, False), (indexed.keys() & set(names), not force)):
+                if group:
+                    drops.append(({"source_root": root, "relative_source": group}, reuse))
             leaving = [filter for filter, keep_card in drops if not keep_card]
 
             # Loading and LLM calls stay outside the write lock: queries keep running
@@ -794,26 +914,25 @@ Trả lời bằng ID các tài liệu hữu ích, cách nhau bởi dấu phẩy
         directory: Path,
         names: List[str],
         metadata: Optional[Dict[str, Any]],
-        strict: bool,
     ) -> List[Document]:
         """Load some files of a folder with the metadata load_directory would give them."""
         docs = []
         for name in names:
-            try:
-                loaded = self.document_loader.load(directory / name, metadata=metadata)
-            except Exception as e:
-                if strict:
-                    raise
-                logger.warning(f"Failed to load {directory / name}: {e}")
-                continue
+            loaded = self.document_loader.load(directory / name, metadata=metadata)
             for doc in loaded:
                 doc.metadata["source_root"] = str(directory)
                 doc.metadata["relative_source"] = name
             docs.extend(loaded)
         return docs
 
+    def _partition_chunks(self, filter):
+        kept, matched = [], []
+        for chunk in self._chunks:
+            (matched if metadata_matches(chunk.metadata, filter) else kept).append(chunk)
+        return kept, matched
+
     def _drop_matching(self, filter: Dict[str, Any], keep_card: bool = False,
-                       preserve_ids: Optional[set] = None) -> int:
+                       preserve_ids: Optional[set] = None, *, selection=None) -> int:
         """Remove the documents a metadata filter matches from memory and the stores.
 
         ``keep_card`` keeps their document cards (and knowledge graph), for
@@ -826,14 +945,11 @@ Trả lời bằng ID các tài liệu hữu ích, cách nhau bởi dấu phẩy
         def keep(doc: Document) -> bool:
             return not metadata_matches(doc.metadata or {}, filter)
 
-        kept = [chunk for chunk in self._chunks if keep(chunk)]
-        removed = len(self._chunks) - len(kept)
+        kept, matched = selection if selection is not None else self._partition_chunks(filter)
         # Documents restored after a restart only carry their identity: a filter
         # on anything else is matched through their chunks.
-        gone = (
-            {(chunk.metadata or {}).get("source") for chunk in self._chunks if not keep(chunk)}
-            - {(chunk.metadata or {}).get("source") for chunk in kept}
-        )
+        gone = {chunk.metadata.get("source") for chunk in matched}
+        gone.difference_update(chunk.metadata.get("source") for chunk in kept)
         kept_documents = [
             doc for doc in self._documents
             if keep(doc) and (doc.metadata or {}).get("source") not in gone
@@ -841,8 +957,8 @@ Trả lời bằng ID các tài liệu hữu ích, cách nhau bởi dấu phẩy
         if preserve_ids is None:
             self.vector_store.delete(filter=filter)
         else:
-            obsolete = [chunk.metadata["chunk_id"] for chunk in self._chunks
-                        if not keep(chunk) and chunk.metadata["chunk_id"] not in preserve_ids]
+            obsolete = [chunk.metadata["chunk_id"] for chunk in matched
+                        if chunk.metadata["chunk_id"] not in preserve_ids]
             if obsolete:
                 self.vector_store.delete(ids=obsolete)
         self.vector_store.persist()
@@ -855,7 +971,21 @@ Trả lời bằng ID các tài liệu hữu ích, cách nhau bởi dấu phẩy
                 self._card_store.persist()
             if self._graph is not None:
                 self._graph.drop(keep, filter)
-        return removed
+        return len(matched)
+
+    def _invalidate_derivatives(self, affected_keys):
+        """A page/row filter cannot match its whole-document card and graph."""
+        if self._card_store is not None:
+            ids = [cid for cid, card in self._cards.items()
+                   if card.metadata.get("document_key") in affected_keys]
+            if ids:
+                self._card_store.delete(ids=ids)
+                self._card_store.persist()
+                for cid in ids:
+                    del self._cards[cid]
+        if self._graph is not None and affected_keys:
+            self._graph.drop(lambda doc: document_key(doc.metadata) not in affected_keys,
+                             {"document_key": sorted(affected_keys)})
 
     def _apply_graph(self, update: Optional[GraphUpdate] = None) -> None:
         """Bring the knowledge graph up to date after documents were added or dropped."""
@@ -884,20 +1014,50 @@ Trả lời bằng ID các tài liệu hữu ích, cách nhau bởi dấu phẩy
             raise ValueError("delete_documents needs a metadata filter")
         with self._ingest_lock:
             self._assert_index_available()
+            # All index writers take the ingest lock. Resolve the same
+            # selection before asking for any new community reports.
+            kept, matched = self._partition_chunks(filter)
+            if not matched:
+                return 0
+            affected = {_chunk_document_key(c.metadata) for c in matched} - {""}
+
+            # A sibling holds parent_text and adjacent passages may overlap.
+            # Never expand a narrow delete into removal of an entire file.
+            positions = {}
+            for chunk in matched:
+                meta = chunk.metadata
+                if source_digest(meta):
+                    positions.setdefault(meta.get("document_id"), set()).add(source_position(meta))
+            if positions:
+                for chunk in kept:
+                    records = positions.get(chunk.metadata.get("document_id"))
+                    if records and source_position(chunk.metadata) in records:
+                        raise IncompleteRecordDeletion("Select complete files, pages, rows or JSON items for deletion")
             # Reports of the communities that remain are written before the lock.
             graph = None
             if self._graph is not None:
-                graph = self._graph.prepare([], dropped=lambda metadata: metadata_matches(metadata, filter))
+                graph = self._graph.prepare([], dropped=lambda metadata: document_key(metadata) in affected)
             with self._index_lock.write(), self._index_transaction():
-                removed = self._drop_matching(filter)
+                # Retain the native whole-source operation and its journal
+                # scroll. Use stable IDs for record and compound predicates.
+                whole_source = set(filter) == {"source"} and isinstance(filter["source"], str)
+                by_id = not whole_source and all(c.metadata.get("chunk_id") for c in matched)
+                preserve = set() if by_id else None
+                removed = self._drop_matching(filter, keep_card=True, preserve_ids=preserve,
+                                              selection=(kept, matched))
+                self._invalidate_derivatives(affected)
                 self._apply_graph(graph)
                 self._refresh_retriever()
         return removed
 
-    def list_documents(self) -> List[Dict[str, Any]]:
+    def list_documents(self, include_cards: bool = False) -> List[Dict[str, Any]]:
         """
         The indexed documents, one entry each, in source order (texts added
         without a source share one entry).
+
+        Args:
+            include_cards: Also give each document's card text (``card``,
+                None for a document without one)
 
         Returns:
             Dicts with ``source``, ``file_name``, ``source_root``,
@@ -909,7 +1069,7 @@ Trả lời bằng ID các tài liệu hữu ích, cách nhau bởi dấu phẩy
             documents: Dict[str, Dict[str, Any]] = {}
             for chunk in self._chunks:
                 metadata = chunk.metadata or {}
-                key = str(metadata.get("source") or metadata.get("document_id") or "")
+                key = str(metadata.get("document_key") or metadata.get("source") or metadata.get("document_id") or "")
                 entry = documents.setdefault(key, {
                     **{name: metadata.get(name)
                        for name in ("source", "file_name", "source_root", "relative_source")},
@@ -917,11 +1077,80 @@ Trả lời bằng ID các tài liệu hữu ích, cách nhau bởi dấu phẩy
                 })
                 entry["chunks"] += 1
             cards = getattr(self, "_cards", None) or {}
-            with_card = {card.metadata.get("document_key") for card in cards.values()}
+            card_text = {card.metadata.get("document_key"): card.page_content for card in cards.values()}
         return [
-            {**entry, "has_card": key in with_card}
+            {
+                **entry,
+                "has_card": key in card_text,
+                **({"card": card_text.get(key)} if include_cards else {}),
+            }
             for key, entry in sorted(documents.items())
         ]
+
+    def document_text(self, document: str) -> Optional[Dict[str, Any]]:
+        """
+        The indexed text of one document, rebuilt from its passages in order.
+
+        Args:
+            document: Its ``source`` as ``list_documents`` gives it, or its
+                ``file_name`` when no source matches
+
+        Returns:
+            Source, file name, declared file SHA-256, reconstructed text and
+            half-open position ranges within that text. None for no match.
+
+        Raises:
+            ValueError: ambiguous name or mixed file revisions
+            IndexRecoveryRequired: the index is blocked or its journal lease ended
+        """
+        with self._index_lock.read():
+            self._assert_index_available()
+            chunks = [
+                chunk for chunk in self._chunks
+                if str((chunk.metadata or {}).get("source") or "") == document
+            ]
+            if not chunks:
+                chunks = [chunk for chunk in self._chunks if (chunk.metadata or {}).get("file_name") == document]
+        if not chunks:
+            return None
+        sources = sorted({str(chunk.metadata.get("source") or "") for chunk in chunks})
+        if len(sources) > 1:
+            raise ValueError(f"{document!r} names {len(sources)} documents, give one source: {sources}")
+        revisions = {source_digest(chunk.metadata) for chunk in chunks}
+        if len(revisions) != 1:
+            raise ValueError("Multiple indexed revisions for this source. Reindex a single revision before reading.")
+
+        # Offsets restart at each page/record. Keep repeated text across
+        # boundaries, including legacy indexes with identical parent IDs.
+        chunks.sort(key=lambda chunk: chunk.metadata.get("chunk_index", 0))
+        parts, positions = [], []
+        cursor = 0
+        for position, group in groupby(chunks, key=lambda c: source_position(c.metadata)):
+            passages, seen = [], set()
+            for chunk in group:
+                metadata = chunk.metadata
+                parent_id = metadata.get("parent_id")
+                if parent_id and metadata.get("parent_text"):
+                    if parent_id in seen:
+                        continue
+                    seen.add(parent_id)
+                    passages.append((metadata.get("parent_start_index"), metadata["parent_text"]))
+                else:
+                    passages.append((None if parent_id else metadata.get("start_index"), chunk.page_content))
+            part = _join_passages(passages, self.text_splitter.chunk_overlap)
+            if parts:
+                cursor += 2  # The blank line between records belongs to neither.
+            if position and part:
+                positions.append({"start": cursor, "end": cursor + len(part), "position": dict(position)})
+            parts.append(part)
+            cursor += len(part)
+        return {
+            "source": chunks[0].metadata.get("source"),
+            "file_name": chunks[0].metadata.get("file_name"),
+            "source_sha256": revisions.pop(),
+            "positions": positions,
+            "text": "\n\n".join(parts),
+        }
 
     def _write_cards(self, all_docs: List[Document], reuse: bool = True) -> List[Document]:
         """
@@ -990,17 +1219,28 @@ Trả lời bằng ID các tài liệu hữu ích, cách nhau bởi dấu phẩy
             self._refresh_retriever()
             return 0
 
-        # Split into chunks (contextual or standard)
+        # Track the originating input separately from public metadata. Pages
+        # can have the same source, offsets and text but different context.
+        split = self.text_splitter.split_documents
         if self._contextual_chunker:
             logger.info("Using contextual retrieval chunking")
-            chunks = self._contextual_chunker.split(all_docs)
+            split = self._contextual_chunker.split
+        parent_pages = []
+        if self.use_late_chunking:
+            chunks = []
+            for page, doc in enumerate(all_docs):
+                parents = split([doc])
+                chunks.extend(parents)
+                parent_pages.extend([page] * len(parents))
         else:
-            chunks = self.text_splitter.split_documents(all_docs)
+            chunks = split(all_docs)
 
         # Enhance metadata if enabled
         if self._metadata_enhancer:
             logger.info(f"Enhancing metadata for {len(chunks)} chunks")
             chunks = self._metadata_enhancer.enhance(chunks)
+            if self.use_late_chunking and len(chunks) != len(parent_pages):
+                raise ValueError("Metadata enhancement changed the number of parent chunks")
 
         # Small child chunks are what gets searched. Each one carries its parent
         # chunk (stable id + text), so use_parent_context can hand the LLM the
@@ -1010,40 +1250,78 @@ Trả lời bằng ID các tài liệu hữu ích, cách nhau bởi dấu phẩy
             chunk_overlap=self.text_splitter.chunk_overlap,
         )
         child_chunks = []
-        for parent in chunks:
+        child_pages = []
+        for index, parent in enumerate(chunks):
             parent_id = self._parent_id(parent)
+            # The child's start_index is its offset in the parent; the parent's
+            # own offset lets document_text put the passages back together.
+            parent_start = (parent.metadata or {}).get("start_index")
             for child in child_splitter.split_documents([parent]):
                 child.metadata = {
                     **child.metadata,
                     "parent_id": parent_id,
                     "parent_text": parent.page_content,
+                    **({"parent_start_index": parent_start} if parent_start is not None else {}),
                 }
                 child_chunks.append(child)
+                if self.use_late_chunking:
+                    child_pages.append(parent_pages[index])
 
         # Use child chunks for retrieval if any were created,
         # otherwise fall back to the parent chunks themselves
         retrieval_chunks = child_chunks if child_chunks else chunks
-        MarkdownFolderIndexer().assign_stable_chunk_ids(retrieval_chunks)
+        if drops or any("relative_source" in doc.metadata for doc in all_docs):
+            # Check each input separately. A successful split of another
+            # file in the batch cannot justify deleting this file's old IDs.
+            def location(doc):
+                meta = doc.metadata
+                return meta.get("source_root"), meta.get("relative_source"), source_position(meta)
+
+            indexed = {location(chunk) for chunk in retrieval_chunks if chunk.page_content.strip()}
+            if any(doc.page_content.strip() and location(doc) not in indexed for doc in all_docs):
+                raise ValueError("A replacement source position produced no indexable text")
+        old_by_id = {chunk.metadata.get("chunk_id"): chunk for chunk in self._chunks}
+        if self._card_store is not None or self._graph is not None:
+            # Stable chunk assignment replaces document_id. Remember the
+            # pre-split key used by cards and graph profiles, including raw texts.
+            for chunk in retrieval_chunks:
+                chunk.metadata["document_key"] = document_key(chunk.metadata)
+        new_ids = set(MarkdownFolderIndexer().assign_stable_chunk_ids(
+            retrieval_chunks, existing_by_id=old_by_id,
+        ))
+        if len(new_ids) != len(retrieval_chunks):
+            raise ValueError("Duplicate chunk ID across sources")
 
         # Stage fresh chunk IDs before deleting the previous version. If embedding
         # or upsert fails, the old index remains available. This is not a
         # distributed transaction: failure during cleanup/graph/card writes still
         # requires operator recovery.
-        new_ids = {chunk.metadata["chunk_id"] for chunk in retrieval_chunks}
-        old_ids = {chunk.metadata.get("chunk_id") for chunk in self._chunks}
         if drops and any(not chunk.metadata.get("chunk_id") for chunk in self._chunks
                          if any(metadata_matches(chunk.metadata, f) for f, _ in drops)):
             raise RuntimeError("Legacy chunks lack stable IDs; migrate before replacement")
-        fresh = [chunk for chunk in retrieval_chunks if chunk.metadata["chunk_id"] not in old_ids]
-        old_by_id = {chunk.metadata.get("chunk_id"): chunk for chunk in self._chunks}
-        # Stable IDs may be reused with changed metadata; update those payloads too.
-        changed = [chunk for chunk in retrieval_chunks
-                   if chunk.metadata["chunk_id"] in old_by_id
-                   and chunk.metadata != old_by_id[chunk.metadata["chunk_id"]].metadata]
+        vectors = None
+        if self.use_late_chunking:
+            vectors = self._late_chunk_vectors(all_docs, retrieval_chunks, child_pages or parent_pages)
+        fresh = []
+        fresh_vectors = [] if vectors is not None else None
+        # Even a byte-identical passage can have a new contextual vector
+        # when another part of its page changes. Its stable ID cannot tell.
+        changed = []
+        changed_vectors = [] if vectors is not None else None
+        for idx, chunk in enumerate(retrieval_chunks):
+            cid = chunk.metadata["chunk_id"]
+            if cid not in old_by_id:
+                fresh.append(chunk)
+                if fresh_vectors is not None:
+                    fresh_vectors.append(vectors[idx])
+            elif vectors is not None or chunk.metadata != old_by_id[cid].metadata:
+                changed.append(chunk)
+                if changed_vectors is not None:
+                    changed_vectors.append(vectors[idx])
         fresh_ids = [chunk.metadata["chunk_id"] for chunk in fresh]
         try:
-            self._add_chunks_to_vector_store(fresh)
-            self._add_chunks_to_vector_store(changed)
+            self._add_chunks_to_vector_store(fresh, fresh_vectors)
+            self._add_chunks_to_vector_store(changed, changed_vectors)
             self.vector_store.persist()
         except Exception:
             if fresh_ids and self._journal is None:
@@ -1075,10 +1353,11 @@ Trả lời bằng ID các tài liệu hữu ích, cách nhau bởi dấu phẩy
     def _parent_id(parent: Document) -> str:
         """Stable id of a parent chunk: its source, position and text."""
         metadata = parent.metadata or {}
-        key = "|".join(
-            str(metadata.get(name, ""))
-            for name in ("source", "source_sha256", "page", "start_index")
-        )
+        position = source_position(metadata)
+        key = "|".join((
+            str(metadata.get("source", "")), str(metadata.get("source_sha256", "")),
+            str(position or metadata.get("page", "")), str(metadata.get("start_index", "")),
+        ))
         return hashlib.sha1(f"{key}|{parent.page_content}".encode("utf-8"), usedforsecurity=False).hexdigest()[:20]
 
     @staticmethod
@@ -1091,23 +1370,92 @@ Trả lời bằng ID các tài liệu hữu ích, cách nhau bởi dấu phẩy
             if not parent_id or not parent_text:
                 parents.append(doc)
                 continue
-            if parent_id in seen:
+            key = (parent_id, source_position(metadata))
+            if key in seen:
                 continue
-            seen.add(parent_id)
+            seen.add(key)
             kept = {name: value for name, value in metadata.items() if name != "parent_text"}
             parents.append(Document(page_content=parent_text, metadata=kept))
         return parents
 
-    def _add_chunks_to_vector_store(self, chunks: List[Document]) -> None:
-        """Add chunks with stable IDs when available."""
+    def _add_chunks_to_vector_store(
+        self, chunks: List[Document], vectors: Optional[List[List[float]]] = None
+    ) -> None:
+        """Add chunks with stable IDs when available (and their vectors, when already computed)."""
         if not chunks:
             return
 
         ids = [chunk.metadata.get("chunk_id") for chunk in chunks]
-        if all(ids):
-            self.vector_store.add_documents(chunks, ids=ids)
-        else:
-            self.vector_store.add_documents(chunks)
+        self.vector_store.add_documents(chunks, ids=ids if all(ids) else None, vectors=vectors)
+
+    def _late_chunk_vectors(
+        self, docs: List[Document], chunks: List[Document], page_indices: Optional[List[int]] = None
+    ) -> Optional[List[List[float]]]:
+        """
+        Vectors of ``chunks`` read within their whole document (late chunking).
+
+        A chunk whose place in its document is unknown, or whose text is not
+        found there (contextual chunking rewrites it), is embedded alone.
+        None when the embedding model cannot be read token by token.
+        """
+        if self._late_chunker is None:
+            self._late_chunker = late_chunker_for(
+                self.embeddings.embeddings, max_tokens=self.late_chunking_max_tokens,
+            ) or False
+            if not self._late_chunker:
+                logger.warning("Late chunking needs a local HuggingFace embedding model: chunks embedded alone")
+        if not self._late_chunker:
+            return None
+
+        # Callers with already-split chunks may lack the original page index.
+        # In that case accept only a unique match, never the first of many.
+        if page_indices is not None and len(page_indices) != len(chunks):
+            raise ValueError("Expected one page index per chunk")
+        spans: Dict[int, List[tuple]] = {}
+        for i, chunk in enumerate(chunks):
+            metadata = chunk.metadata or {}
+            start = _chunk_offset(metadata)
+            if start is None:
+                continue
+            end = start + len(chunk.page_content)
+            if page_indices is None:
+                matches = [d for d, doc in enumerate(docs)
+                           if doc.metadata.get("source") == metadata.get("source")
+                           and all(metadata.get(k) == v for k, v in doc.metadata.items())
+                           and doc.page_content[start:end] == chunk.page_content]
+                if len(matches) != 1:
+                    continue
+                d = matches[0]
+            else:
+                d = page_indices[i]
+                if type(d) is not int or not 0 <= d < len(docs):
+                    raise ValueError("Invalid page index")
+                if docs[d].page_content[start:end] != chunk.page_content:
+                    continue
+            spans.setdefault(d, []).append((i, (start, end)))
+
+        vectors: List[Optional[List[float]]] = [None] * len(chunks)
+        with step("late_chunking", input={"documents": len(spans), "chunks": len(chunks)}):
+            for d, items in spans.items():
+                pooled = self._late_chunker.embed_spans(docs[d].page_content, [span for _, span in items])
+                for (i, _), vector in zip(items, pooled, strict=True):
+                    vectors[i] = vector
+        alone = [i for i, vector in enumerate(vectors) if vector is None]
+        if alone:
+            logger.info(f"Late chunking: {len(alone)} of {len(chunks)} chunks embedded alone")
+        weight = self.late_chunking_chunk_weight
+        # With a chunk weight every chunk is also embedded alone; otherwise only those without a vector.
+        own = [i for i in range(len(chunks)) if weight > 0 or vectors[i] is None]
+        embedded = self.embeddings.embed_documents([chunks[i].page_content for i in own]) if own else []
+        for i, vector in zip(own, embedded, strict=True):
+            if vectors[i] is None:
+                vectors[i] = vector
+            else:
+                if np.shape(vector) != np.shape(vectors[i]):
+                    raise ValueError("Chunk and contextual embeddings must have the same dimension")
+                mixed = weight * np.asarray(vector) + (1 - weight) * np.asarray(vectors[i])
+                vectors[i] = (mixed / (np.linalg.norm(mixed) or 1.0)).tolist()
+        return vectors
 
     def _refresh_retriever(self) -> None:
         """Refresh hybrid/reranking retriever state from current chunks."""
@@ -1509,7 +1857,10 @@ Trả lời bằng ID các tài liệu hữu ích, cách nhau bởi dấu phẩy
     def _extra_candidates(self, query: str, filter: Optional[Dict[str, Any]]):
         """(kind, cap, candidates) for cards, community reports and graph entities."""
         groups = []
-        if getattr(self, "_cards", None) and self.max_context_cards > 0:
+        # Older cards may still carry the first row or page's metadata.
+        # A whole-document summary cannot answer a record-specific filter.
+        positional = filter and any(name in filter for name in POSITION_FIELDS)
+        if not positional and getattr(self, "_cards", None) and self.max_context_cards > 0:
             groups.append(("card", self.max_context_cards, self._card_store.similarity_search(
                 query, k=max(4, self.max_context_cards + 1), filter=filter)))
         graph = getattr(self, "_graph", None)
@@ -1681,6 +2032,8 @@ Trả lời bằng ID các tài liệu hữu ích, cách nhau bởi dấu phẩy
                     f"{source} (entities and relationships extracted from "
                     f"{', '.join(metadata.get('documents') or [])} / thực thể và quan hệ trích từ tài liệu)"
                 )
+            elif position := source_position(metadata):
+                source += " (" + ", ".join(f"{key}={value}" for key, value in position) + ")"
             context_parts.append(f"[S{i}] Source: {source}\n{doc.page_content}")
 
         context = "\n\n".join(context_parts)

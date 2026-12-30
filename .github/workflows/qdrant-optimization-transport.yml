@@ -5,9 +5,21 @@ on:
     paths:
       - ".github/workflows/qdrant-optimization-transport.yml"
       - "scripts/qdrant_optimization_probe.sh"
+      - "scripts/benchmark_mixed_read_write.py"
+      - "scripts/qdrant_connection_trace.py"
       - "scripts/qdrant_server_query_summary.py"
+      - "scripts/qdrant_query_trace.py"
+      - "tests/test_qdrant_query_trace.py"
+      - "tests/test_qdrant_connection_trace.py"
+      - "tests/test_qdrant_mixed_connection_trace.py"
+      - "tests/test_qdrant_peer_trace.py"
       - "tests/test_qdrant_server_query_summary.py"
   workflow_dispatch:
+    inputs:
+      include_connection_close:
+        description: "Also measure HTTP/1.1 Connection close on the same workload"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -23,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        transport: [default, no_keepalive]
+        transport: ${{ fromJSON(inputs.include_connection_close && '["default","no_keepalive","retain","connection_close"]' || '["default","no_keepalive","retain"]') }}
     services:
       qdrant:
         image: qdrant/qdrant@sha256:688a2aad51c5d5321b475f797ba54d706c712988b80a20d4a56bc70b321f3649
@@ -61,8 +73,11 @@ jobs:
         run: python -m pytest -v tests/test_combined_retrieval_transaction.py
       - name: Verify transport experiment isolation
         run: python -m pytest -q tests/test_qdrant_transport_diagnostics.py
-      - name: Verify server access-log aggregation
-        run: python -m pytest -q tests/test_qdrant_server_query_summary.py
+      - name: Verify access-log aggregation and synthetic query matching
+        run: >-
+          python -m pytest -q tests/test_qdrant_server_query_summary.py tests/test_qdrant_query_trace.py
+          tests/test_qdrant_connection_trace.py tests/test_qdrant_mixed_connection_trace.py
+          tests/test_qdrant_peer_trace.py
       - name: Exact 100k optimization workload with bounded resource sampling
         env:
           RAG_BENCHMARK_QDRANT_TRANSPORT: ${{ matrix.transport }}
